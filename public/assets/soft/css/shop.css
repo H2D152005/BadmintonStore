@@ -1,0 +1,76 @@
+.catalog-tabs.soft-tabs {
+  position:relative; isolation:isolate; flex-wrap:nowrap; gap:3px;
+  width:fit-content; max-width:100%; overflow-x:auto; scrollbar-width:none;
+  border-radius:28px; background:var(--well); box-shadow:var(--soft-inset); padding:5px;
+}
+.soft-tabs .shop-pill {
+  position:absolute; top:5px; bottom:5px; border-radius:24px; pointer-events:none;
+  background:linear-gradient(140deg,#24654f,#0c3025); box-shadow:2px 3px 6px #15352d42;
+}
+.catalog-tabs.soft-tabs .filter-pill {
+  position:relative; flex:none; padding:8px 16px; background:transparent;
+  border:0; color:var(--ink); border-radius:24px;
+}
+.catalog-tabs.soft-tabs .filter-pill[aria-pressed=true] {color:var(--lime)}
+.soft-tabs .filter-pill:focus-visible {outline-offset:-3px;outline:2px solid currentColor}
+.store-header .mega-menu,.chatbot-panel,.store-toast {border-radius:20px;box-shadow:var(--soft-shadow)}
+.store-header .mega-menu {background:var(--soft-face);border:1px solid transparent}
+.cart-link b,.detail-price strong,.grand-total strong {font-variant-numeric:tabular-nums}
+.metric .fx-counter-digit {vertical-align:bottom}
+.metric .fx-counter-reel,.metric .fx-counter-trail,.metric .fx-counter-trail>span {font:inherit;color:inherit}
+@media(prefers-reduced-motion:no-preference) {
+  .shop-arrive:not(:focus-within) {animation:shop-card-in .35s var(--fx-ease) var(--shop-delay) backwards}
+  .mega-menu:not([hidden]) {animation:fxSearchResultsIn .23s var(--fx-ease) both; transform-origin:top center}
+  .chatbot-panel:not([hidden]) {animation:fxPopoverIn .23s var(--fx-ease) both;transform-origin:bottom right}
+  .store-toast:not([hidden]),main .alert[role=status] {animation:fxToastIn .26s var(--fx-ease) both}
+  .modal.show .modal-content {animation:fxDialogIn .26s var(--fx-ease) both}
+  .search-form:focus-within {box-shadow:var(--soft-inset),0 0 0 3px #1c624e29}
+  .search-form {transition:box-shadow .2s var(--fx-ease)}
+}
+@keyframes shop-card-in {
+  from {opacity:0;transform:translateY(13px) scale(.985)}
+  to {opacity:1;transform:translateY(0) scale(1)}
+}
+.product-card .card-action.icon-btn {position:absolute}
+.cart-link b.metric {min-height:18px;line-height:16px}
+.soft-tabs .filter-pill:focus-visible[aria-pressed=true] {outline-color:var(--lime)}
+
+@media (min-width:992px) {
+  .desktop-nav {padding-block:4px;border-block-color:#15352d14}
+  .nav-inner.soft-rail {
+    gap:2px;isolation:isolate;align-items:stretch;
+  }
+  .nav-inner.soft-rail > :is(a,.catalog-toggle) {
+    position:relative;z-index:1;justify-content:center;
+    min-height:48px;padding-inline:clamp(10px,1.22vw,22px);
+    background:transparent;color:var(--ink);border-radius:18px;
+    transition:color .18s ease;
+  }
+  .soft-rail > .catalog-toggle {gap:9px}
+  .soft-rail > .catalog-toggle svg:first-child {color:var(--campaign)}
+  .soft-rail > .catalog-toggle[aria-expanded=true] svg:last-child {transform:rotate(180deg)}
+  .nav-inner.soft-rail > .nav-target,.nav-inner.soft-rail > .deals-link {color:var(--campaign)}
+  .nav-glider {
+    position:absolute;left:0;top:0;pointer-events:none;transform-origin:left center;
+    border-radius:16px;border:1px solid transparent;background:var(--soft-face);
+    box-shadow:4px 5px 9px -3px #254d343f,-4px -4px 9px -2px #fff,inset 1px 1px 0 #fff9;
+  }
+  .soft-rail > a[aria-current=page]::after {
+    content:"";position:absolute;bottom:6px;width:20px;height:3px;
+    background:var(--campaign);border-radius:3px;
+  }
+  .soft-rail .mega-menu {top:calc(100% + 5px)}
+  .store-header {position:relative;z-index:20}
+}
+@media(min-width:992px) and (max-width:1199px) {
+  .nav-inner.soft-rail > :is(a,.catalog-toggle) {padding-inline:10px;font-size:.79rem}
+}
+@media(prefers-reduced-motion:no-preference) {
+  .soft-rail > .catalog-toggle svg:last-child,.soft-rail .deals-link svg,.header-link svg {
+    transition:transform .24s var(--fx-ease);
+  }
+  .soft-rail .deals-link.nav-target svg {transform:translateX(3px)}
+  .header-link:is(:hover,:focus-visible) svg {transform:translateY(-2px)}
+  .header-main .search-form {transition:box-shadow .24s var(--fx-ease),background-color .24s ease}
+  .header-main .search-form:focus-within {background-color:var(--face-light);box-shadow:var(--soft-inset),0 0 0 3px #1c624e29}
+}

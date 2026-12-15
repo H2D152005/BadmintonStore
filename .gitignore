@@ -1,0 +1,31 @@
+# Cấu hình riêng
+/config/local.php
+.env
+.env.*
+!.env.example
+
+# File kiểm tra
+/public/check.php
+/public/check_ai.php
+/public/phpinfo.php
+
+# Log
+*.log
+/logs/
+
+# File sao lưu
+*.bak
+*.zip
+*.rar
+/backups/
+
+# IDE
+.vscode/
+.idea/
+
+# Vercel
+.vercel/
+
+# Windows
+Thumbs.db
+Desktop.ini
