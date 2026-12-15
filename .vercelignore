@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+config/local.php
+database/
+docs/
+scripts/
+*.sql
+*.zip
+*.rar
+*.log
+*.bak
+public/check.php
+public/check_ai.php
+public/phpinfo.php
+README.md
