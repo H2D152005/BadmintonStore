@@ -13,7 +13,14 @@ final class Session
         $directory = str_replace('\\', '/', dirname($_SERVER['SCRIPT_NAME'] ?? '/index.php'));
         session_name('BADMINTONSESSID');
         $path = $environment->get('APP_SESSION_PATH');
-        if ($path !== '') {
+        if ($environment->get('APP_SESSION_DRIVER') === 'mysql') {
+            $db = new \Store\Config\Database($environment);
+            if (!session_set_save_handler(new MysqlSession($db->connection()), true)) {
+                throw new HttpError(503, 'Không thể mở phiên đăng nhập.');
+            }
+            ini_set('session.gc_probability', '1');
+            ini_set('session.gc_divisor', '100');
+        } elseif ($path !== '') {
             session_save_path($path);
         }
         if (!session_start([
