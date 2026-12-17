@@ -68,11 +68,11 @@ function csrfField(): string
     return '<input type="hidden" name="csrf" value="' . e(Store\Helpers\Session::csrf()) . '">';
 }
 
-function catalogPhoto(?string $path): string
+function catalogPhoto(?string $path, int $width = 0): string
 {
     if ($path !== null) {
         if (preg_match('~\Ahttps://~i', $path) && filter_var($path, FILTER_VALIDATE_URL)) {
-            return $path;
+            return Store\Services\CloudinaryService::optimizeUrl($path, $width);
         }
         if (preg_match('~\A(?:assets/images|uploads/products)/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:avif|webp|jpe?g|png|gif)\z~iD', $path)) {
             return './' . $path;

@@ -271,7 +271,7 @@ final class Catalog
         }
         $variantIds = array_column($variants, 'id');
         $product['images'] = $this->rows(
-            'SELECT file_path, alt_text FROM product_images WHERE product_id = ?
+            'SELECT id, variant_id, file_path, alt_text FROM product_images WHERE product_id = ?
              AND (variant_id IS NULL OR variant_id IN (' . self::slots($variantIds) . '))
              ORDER BY variant_id IS NOT NULL, sort_order, id',
             [$product['product_id'], ...$variantIds]

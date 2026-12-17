@@ -68,7 +68,7 @@ switch ($page) {
         break;
     case 'admin':
         $access->requirePermission('admin.access', 'admin');
-        extract((new AdminController(new Sql($database->connection()), $access))->handle($method));
+        extract((new AdminController(new Sql($database->connection()), $access, $environment))->handle($method));
         return;
     case 'account':
         $access->requirePermission('account.self', param('tab') === 'orders' ? 'orders' : 'account');

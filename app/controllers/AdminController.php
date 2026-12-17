@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Store\Controllers;
 
 use PDOException;
+use Store\Config\Environment;
 use Store\Helpers\AdminInput;
 use Store\Helpers\HttpError;
 use Store\Helpers\Input;
@@ -18,6 +19,7 @@ use Store\Models\AdminPromotions;
 use Store\Models\AdminReports;
 use Store\Models\AdminSales;
 use Store\Models\Sql;
+use Store\Services\CloudinaryService;
 
 final class AdminController
 {
@@ -40,8 +42,9 @@ final class AdminController
     private readonly AdminSales $sales;
     private readonly AdminPeople $people;
     private readonly AdminPromotions $promotions;
+    private readonly CloudinaryService $cloudinary;
 
-    public function __construct(private readonly Sql $sql,private readonly Access $access)
+    public function __construct(private readonly Sql $sql,private readonly Access $access,?Environment $environment=null)
     {
         $actor=(int)$this->access->user['id'];
         $audit=new AdminAudit($sql,$actor);
@@ -49,6 +52,7 @@ final class AdminController
         $this->sales=new AdminSales($sql,$audit,$actor);
         $this->people=new AdminPeople($sql,$audit,$actor);
         $this->promotions=new AdminPromotions($sql,$audit);
+        $this->cloudinary=new CloudinaryService($environment ?? new Environment());
     }
 
     public function handle(string $method): array
@@ -146,12 +150,40 @@ final class AdminController
         $target=[];
         switch ($section) {
             case 'products':
+                $isAjax = ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest';
                 if ($action==='save') $id=$this->catalog->saveProduct($id,$input);
                 elseif ($action==='archive') $this->catalog->archive($section,$id);
                 elseif ($action==='sku') $this->catalog->saveSku($id,$input->number('sku_id',0),$input);
                 elseif ($action==='attributes') $this->catalog->saveAttributes($id,$input->number('sku_id',0),$input);
-                elseif ($action==='upload') $this->catalog->addImage($id,$input,$_FILES['image'] ?? []);
-                elseif ($action==='remove-image') $this->catalog->removeImage($id,$input->number('image_id'));
+                elseif ($action==='upload') {
+                    $image = $this->catalog->addImage($id,$input,$_FILES['image'] ?? [],$this->cloudinary);
+                    if ($isAjax) {
+                        $variantSku = 'Tất cả';
+                        if (!empty($image['variant_id'])) {
+                            $variantRow = $this->catalog->sku($id, (int) $image['variant_id']);
+                            $variantSku = $variantRow['sku'] ?? (string) $image['variant_id'];
+                        }
+                        Response::json([
+                            'ok' => true,
+                            'image' => [
+                                'id' => (int) $image['id'],
+                                'file_path' => $image['file_path'],
+                                'thumb_url' => \catalogPhoto($image['file_path'], 180),
+                                'alt_text' => $image['alt_text'] ?? 'Ảnh sản phẩm',
+                                'variant_id' => $image['variant_id'] !== null ? (int) $image['variant_id'] : null,
+                                'variant_label' => $variantSku,
+                                'sort_order' => (int) $image['sort_order'],
+                            ],
+                        ]);
+                    }
+                }
+                elseif ($action==='image-order') $this->catalog->updateImageOrder($id,$input->number('image_id'),$input->number('sort_order',0,65535));
+                elseif ($action==='remove-image') {
+                    $this->catalog->removeImage($id,$input->number('image_id'),$this->cloudinary);
+                    if ($isAjax) {
+                        Response::json(['ok' => true]);
+                    }
+                }
                 else $this->invalidAction();
                 if ($action!=='archive') $target=['id'=>$id];
                 if ($action==='attributes'&&$input->number('sku_id',0)) $target['sub']=$input->number('sku_id',0);

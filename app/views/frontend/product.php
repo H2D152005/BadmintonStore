@@ -1,6 +1,7 @@
 <?php
 $primaryImage = $product['images'][0] ?? null;
-$heroPhoto = catalogPhoto($primaryImage['file_path'] ?? null);
+$heroPhoto = catalogPhoto($primaryImage['file_path'] ?? null, 1000);
+$heroZoomPhoto = catalogPhoto($primaryImage['file_path'] ?? null, 1400);
 $heroAlt = $primaryImage['alt_text'] ?? $product['name'];
 $inStock = array_filter($product['variants'], static fn (array $variant) => (int) $variant['stock'] > 0);
 $minPrice = (int) min(array_column($product['variants'], 'price'));
@@ -9,15 +10,30 @@ $maxPrice = (int) max(array_column($product['variants'], 'price'));
 <div class="container page-space">
     <?php require __DIR__ . '/partials/breadcrumb.php'; ?>
     <div class="detail-grid">
-        <div class="detail-gallery">
+        <div class="detail-gallery" data-detail-gallery>
             <button type="button" class="detail-image" data-bs-toggle="modal" data-bs-target="#product-image" aria-label="Mở ảnh sản phẩm">
                 <img src="<?= e($heroPhoto) ?>" alt="<?= e($heroAlt) ?>" width="420" height="420" data-gallery-main>
                 <span><?= icon('search',20) ?></span>
             </button>
+            <?php if (count($product['images']) > 1): ?>
+                <div class="gallery-thumbs-wrap">
+                    <button type="button" class="gallery-nav" data-gallery-scroll="-1" aria-label="Ảnh trước">‹</button>
+                    <div class="gallery-thumbs" role="group" aria-label="Ảnh thu nhỏ sản phẩm" data-gallery-thumbs>
+                        <?php foreach ($product['images'] as $index => $image): ?>
+                            <button type="button" class="gallery-thumb"
+                                data-gallery-image="<?= e(catalogPhoto($image['file_path'], 1000)) ?>"
+                                data-gallery-modal="<?= e(catalogPhoto($image['file_path'], 1400)) ?>"
+                                data-gallery-alt="<?= e($image['alt_text'] ?? $product['name']) ?>"
+                                data-variant-id="<?= (int) ($image['variant_id'] ?? 0) ?>"
+                                aria-pressed="<?= $index === 0 ? 'true' : 'false' ?>">
+                                <img src="<?= e(catalogPhoto($image['file_path'], 180)) ?>" alt="<?= e($image['alt_text'] ?? $product['name']) ?>" width="68" height="68" loading="lazy">
+                            </button>
+                        <?php endforeach; ?>
+                    </div>
+                    <button type="button" class="gallery-nav" data-gallery-scroll="1" aria-label="Ảnh tiếp theo">›</button>
+                </div>
+            <?php endif; ?>
             <div class="gallery-options flex-wrap" role="group" aria-label="Góc xem sản phẩm">
-                <?php foreach ($product['images'] as $index => $image): ?>
-                    <button type="button" class="filter-pill" data-gallery-image="<?= e(catalogPhoto($image['file_path'])) ?>" data-gallery-alt="<?= e($image['alt_text'] ?? $product['name']) ?>" aria-pressed="<?= $index === 0 ? 'true' : 'false' ?>">Ảnh <?= $index + 1 ?></button>
-                <?php endforeach; ?>
                 <button type="button" data-gallery-view="whole" class="filter-pill" aria-pressed="true">Toàn cảnh</button>
                 <button type="button" data-gallery-view="close" class="filter-pill" aria-pressed="false">Phóng to</button>
             </div>
@@ -101,5 +117,5 @@ $maxPrice = (int) max(array_column($product['variants'], 'price'));
     <?php endif; ?>
 </div>
 <div class="modal fade" id="product-image" tabindex="-1" aria-labelledby="product-image-title">
-    <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 class="modal-title h6" id="product-image-title"><?= e($title) ?></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><img src="<?= e($heroPhoto) ?>" alt="<?= e($heroAlt) ?>" width="420" height="420" class="w-100 h-auto" data-gallery-main></div></div>
+    <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h2 class="modal-title h6" id="product-image-title"><?= e($title) ?></h2><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div><img src="<?= e($heroZoomPhoto) ?>" alt="<?= e($heroAlt) ?>" width="420" height="420" class="w-100 h-auto" data-gallery-main></div></div>
 </div>

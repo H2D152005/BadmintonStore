@@ -7,9 +7,12 @@ namespace Store\Models;
 use Store\Helpers\AdminInput;
 use Store\Helpers\HttpError;
 use Store\Helpers\ProductUpload;
+use Store\Services\CloudinaryService;
 
 final class AdminCatalog
 {
+    private ?bool $cloudinaryColumns = null;
+
     public function __construct(private readonly Sql $sql, private readonly AdminAudit $audit)
     {
     }
@@ -125,7 +128,7 @@ final class AdminCatalog
         });
     }
 
-    public function addImage(int $product, AdminInput $input, array $upload): void
+    public function addImage(int $product, AdminInput $input, array $upload, ?CloudinaryService $cloudinary = null): array
     {
         $this->product($product);
         $variant = $input->number('variant_id',1,PHP_INT_MAX,true);
@@ -135,36 +138,106 @@ final class AdminCatalog
         $imageUrl = $input->text('image_url',500,false);
         $hasUpload = ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
         if ($hasUpload) {
-            $path = ProductUpload::store($upload);
+            $stored = ProductUpload::store($upload, $cloudinary);
         } elseif ($imageUrl !== '') {
-            $path = ProductUpload::validateUrl($imageUrl);
+            $validatedUrl = ProductUpload::validateUrl($imageUrl);
+            $stored = [
+                'file_path' => $validatedUrl,
+                'cloudinary_public_id' => null,
+                'storage_provider' => str_starts_with(strtolower($validatedUrl), 'https://') ? 'external' : 'local',
+            ];
         } else {
             throw new HttpError(422, 'Chọn tệp ảnh để tải lên hoặc nhập URL ảnh (https://...).');
         }
+
+        $hasCols = $this->hasCloudinaryColumns();
         try {
-            $this->sql->transaction(function () use ($product,$variant,$alt,$sort,$path): void {
-                $this->sql->run('INSERT INTO product_images (product_id,variant_id,file_path,alt_text,sort_order) VALUES(?,?,?,?,?)',
-                    [$product,$variant,$path,$alt ?: null,$sort]);
-                $this->audit->record('upload','product_images',$this->sql->id());
+            $imageId = $this->sql->transaction(function () use ($product,$variant,$alt,$sort,$stored,$hasCols): int {
+                if ($hasCols) {
+                    $this->sql->run(
+                        'INSERT INTO product_images (product_id,variant_id,file_path,cloudinary_public_id,storage_provider,alt_text,sort_order) VALUES(?,?,?,?,?,?,?)',
+                        [$product,$variant,$stored['file_path'],$stored['cloudinary_public_id'],$stored['storage_provider'],$alt ?: null,$sort]
+                    );
+                } else {
+                    $this->sql->run(
+                        'INSERT INTO product_images (product_id,variant_id,file_path,alt_text,sort_order) VALUES(?,?,?,?,?)',
+                        [$product,$variant,$stored['file_path'],$alt ?: null,$sort]
+                    );
+                }
+                $newId = $this->sql->id();
+                $this->audit->record('upload','product_images',$newId);
+                return $newId;
             });
         } catch (\Throwable $error) {
-            if ($hasUpload) {
-                ProductUpload::remove($path);
+            if ($stored['storage_provider'] === 'cloudinary' && !empty($stored['cloudinary_public_id'])) {
+                $cloudinary?->destroy($stored['cloudinary_public_id']);
+            } elseif ($hasUpload && $stored['storage_provider'] === 'local') {
+                ProductUpload::remove($stored['file_path']);
             }
             throw $error;
         }
+
+        return $this->sql->one('SELECT * FROM product_images WHERE id=?', [$imageId]) ?? [
+            'id' => $imageId,
+            'product_id' => $product,
+            'variant_id' => $variant,
+            'file_path' => $stored['file_path'],
+            'alt_text' => $alt ?: null,
+            'sort_order' => $sort,
+        ];
     }
 
-    public function removeImage(int $product, int $id): void
+    public function updateImageOrder(int $product, int $imageId, int $sortOrder): void
     {
-        $path = $this->sql->transaction(function () use ($product,$id): string {
-            $image=$this->sql->one('SELECT file_path FROM product_images WHERE product_id=? AND id=? FOR UPDATE',[$product,$id])
+        $this->sql->transaction(function () use ($product,$imageId,$sortOrder): void {
+            $this->sql->one('SELECT id FROM product_images WHERE product_id=? AND id=? FOR UPDATE', [$product,$imageId])
+                ?? throw new HttpError(404,'Không tìm thấy ảnh.');
+            $this->sql->run('UPDATE product_images SET sort_order=? WHERE product_id=? AND id=?', [$sortOrder,$product,$imageId]);
+            $this->audit->record('update-order','product_images',$imageId);
+        });
+    }
+
+    public function removeImage(int $product, int $id, ?CloudinaryService $cloudinary = null): void
+    {
+        $hasCols = $this->hasCloudinaryColumns();
+        $select = $hasCols ? 'file_path, cloudinary_public_id, storage_provider' : 'file_path';
+        $image = $this->sql->transaction(function () use ($product,$id,$select): array {
+            $row = $this->sql->one("SELECT $select FROM product_images WHERE product_id=? AND id=? FOR UPDATE",[$product,$id])
                 ?? throw new HttpError(404,'Không tìm thấy ảnh.');
             $this->sql->run('DELETE FROM product_images WHERE product_id=? AND id=?',[$product,$id]);
             $this->audit->record('delete','product_images',$id);
-            return $image['file_path'];
+            return $row;
         });
-        if (!$this->sql->one('SELECT id FROM product_images WHERE file_path=? LIMIT 1',[$path])) ProductUpload::remove($path);
+
+        $path = (string) ($image['file_path'] ?? '');
+        $publicId = (string) ($image['cloudinary_public_id'] ?? '');
+        $provider = (string) ($image['storage_provider'] ?? '');
+
+        if ($publicId !== '') {
+            if (!$this->sql->one('SELECT id FROM product_images WHERE cloudinary_public_id=? LIMIT 1', [$publicId])) {
+                $cloudinary?->destroy($publicId);
+            }
+            return;
+        }
+
+        if ($provider === 'external' || str_starts_with(strtolower($path), 'https://')) {
+            return;
+        }
+
+        if (!$this->sql->one('SELECT id FROM product_images WHERE file_path=? LIMIT 1', [$path])) {
+            ProductUpload::remove($path);
+        }
+    }
+
+    private function hasCloudinaryColumns(): bool
+    {
+        if ($this->cloudinaryColumns !== null) {
+            return $this->cloudinaryColumns;
+        }
+        $row = $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'cloudinary_public_id' LIMIT 1"
+        );
+        return $this->cloudinaryColumns = ($row !== null);
     }
 
     public function taxonomy(string $section, int $id): array

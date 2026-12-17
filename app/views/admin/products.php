@@ -65,20 +65,61 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
         </form>
     </section>
     <?php if ($sub && $variantAttrs['rows']): $attrs=$variantAttrs; $skuId=$sub; require __DIR__.'/product-attrs.php'; endif; ?>
-    <section class="admin-panel"><h2>Ảnh sản phẩm</h2>
-        <?php adminTable(['Ảnh','Phiên bản','Thứ tự',''],array_map(static fn($image)=>[
-            static function () use ($image): void { ?><img class="admin-thumb" src="<?= e(catalogPhoto($image['file_path'])) ?>" alt="<?= e($image['alt_text']??'Ảnh sản phẩm') ?>"><?php },
-            $image['variant_id']??'Tất cả',$image['sort_order'],
-            static function () use ($id,$image): void { adminStart('remove-image',$id,false,'Xóa ảnh này khỏi sản phẩm?'); ?>
-                <input type="hidden" name="image_id" value="<?= e($image['id']) ?>"><button class="btn btn-outline-danger">Xóa ảnh</button></form><?php },
-        ],$images)); ?>
-        <div class="mt-3"><?php adminStart('upload',$id,true); ?>
-            <div class="admin-fields"><?php adminField('Ảnh (JPEG, PNG, WebP, tối đa 5 MB)','image','','file',[],false);
-            adminField('Hoặc URL ảnh (https://... hoặc assets/images/...)','image_url','','text',[],false);
-            adminField('Văn bản thay thế','alt_text','','text',[],false);
-            adminField('Phiên bản','variant_id','','select',[''=>'Tất cả']+array_column($variants,'sku','id'),false);
-            adminField('Thứ tự','sort_order',0,'number'); ?></div>
-            <button class="btn btn-primary">Thêm ảnh</button></form>
+    <?php $variantLabels = array_column($variants, 'sku', 'id'); ?>
+    <section class="admin-panel" data-admin-images-panel data-product-id="<?= (int) $id ?>" data-csrf="<?= e(Store\Helpers\Session::csrf()) ?>">
+        <h2>Ảnh sản phẩm</h2>
+        <div class="table-responsive">
+            <table class="table admin-table" data-admin-images-table>
+                <thead><tr><th scope="col">Ảnh</th><th scope="col">Phiên bản</th><th scope="col">Thứ tự</th><th scope="col">Thao tác</th></tr></thead>
+                <tbody>
+                <?php if (!$images): ?>
+                    <tr data-admin-images-empty><td colspan="4" class="text-secondary py-4">Chưa có ảnh nào.</td></tr>
+                <?php else: ?>
+                    <?php foreach ($images as $image): ?>
+                        <tr data-image-row="<?= (int) $image['id'] ?>">
+                            <td><img class="admin-thumb" src="<?= e(catalogPhoto($image['file_path'], 180)) ?>" alt="<?= e($image['alt_text'] ?? 'Ảnh sản phẩm') ?>"></td>
+                            <td><?= e($image['variant_id'] !== null ? ($variantLabels[(int) $image['variant_id']] ?? ('#' . $image['variant_id'])) : 'Tất cả') ?></td>
+                            <td>
+                                <form method="post" class="d-flex align-items-center gap-2">
+                                    <?= csrfField() ?>
+                                    <input type="hidden" name="action" value="image-order">
+                                    <input type="hidden" name="id" value="<?= (int) $id ?>">
+                                    <input type="hidden" name="image_id" value="<?= (int) $image['id'] ?>">
+                                    <input class="form-control admin-sort-input" type="number" name="sort_order" min="0" max="65535" value="<?= (int) $image['sort_order'] ?>" aria-label="Thứ tự">
+                                    <button class="btn btn-outline-primary btn-sm" type="submit">Lưu</button>
+                                </form>
+                            </td>
+                            <td>
+                                <?php adminStart('remove-image',$id,false,'Xóa ảnh này khỏi sản phẩm?'); ?>
+                                    <input type="hidden" name="image_id" value="<?= (int) $image['id'] ?>">
+                                    <button class="btn btn-outline-danger btn-sm">Xóa ảnh</button>
+                                </form>
+                            </td>
+                        </tr>
+                    <?php endforeach; ?>
+                <?php endif; ?>
+                </tbody>
+            </table>
+        </div>
+        <div class="mt-3">
+            <form method="post" enctype="multipart/form-data" data-admin-upload-form>
+                <?= csrfField() ?>
+                <input type="hidden" name="action" value="upload">
+                <input type="hidden" name="id" value="<?= (int) $id ?>">
+                <div class="admin-fields">
+                    <label class="admin-field">
+                        <span>Chọn ảnh từ máy (JPEG, PNG, WebP · tối đa 4 MB/ảnh · chọn nhiều ảnh)</span>
+                        <input class="form-control" type="file" name="image" accept="image/jpeg,image/png,image/webp" multiple data-admin-upload-files>
+                    </label>
+                    <?php adminField('Hoặc URL ảnh (https://... hoặc assets/images/...)','image_url','','text',[],false);
+                    adminField('Văn bản thay thế','alt_text','','text',[],false);
+                    adminField('Phiên bản','variant_id','','select',[''=>'Tất cả']+$variantLabels,false);
+                    adminField('Thứ tự bắt đầu','sort_order',count($images),'number'); ?>
+                </div>
+                <div class="admin-upload-previews mb-3" data-admin-upload-previews hidden></div>
+                <div class="alert mb-3" data-admin-upload-status hidden role="status"></div>
+                <button class="btn btn-primary" type="submit" data-admin-upload-submit>Thêm ảnh</button>
+            </form>
         </div>
     </section>
 <?php endif; ?>

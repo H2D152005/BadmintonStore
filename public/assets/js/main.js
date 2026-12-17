@@ -71,15 +71,28 @@ document.querySelectorAll('[data-gallery-view]').forEach(button => {
     });
 });
 
+function activateGalleryButton(button) {
+    if (!button) return;
+    document.querySelectorAll('[data-gallery-image]').forEach(option =>
+        option.setAttribute('aria-pressed', String(option === button))
+    );
+    document.querySelectorAll('[data-gallery-main]').forEach(image => {
+        const isModal = Boolean(image.closest('.modal'));
+        image.src = (isModal && button.dataset.galleryModal) ? button.dataset.galleryModal : button.dataset.galleryImage;
+        image.alt = button.dataset.galleryAlt || '';
+    });
+    button.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+}
+
 document.querySelectorAll('[data-gallery-image]').forEach(button => {
+    button.addEventListener('click', () => activateGalleryButton(button));
+});
+
+document.querySelectorAll('[data-gallery-scroll]').forEach(button => {
     button.addEventListener('click', () => {
-        document.querySelectorAll('[data-gallery-image]').forEach(option =>
-            option.setAttribute('aria-pressed', String(option === button))
-        );
-        document.querySelectorAll('[data-gallery-main]').forEach(image => {
-            image.src = button.dataset.galleryImage;
-            image.alt = button.dataset.galleryAlt;
-        });
+        const track = document.querySelector('[data-gallery-thumbs]');
+        if (!track) return;
+        track.scrollBy({ left: Number(button.dataset.galleryScroll || 1) * 210, behavior: 'smooth' });
     });
 });
 
@@ -96,6 +109,15 @@ function selectVariant() {
     document.querySelector('[data-current-price]').classList.toggle('sale-price', Boolean(old));
     document.querySelector('[data-current-old]').textContent = old;
     document.querySelector('[data-current-old]').hidden = !old;
+
+    const variantId = variant.value;
+    const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
+    if (thumbs.length) {
+        const matched = thumbs.find(btn => btn.dataset.variantId === variantId)
+            || thumbs.find(btn => btn.dataset.variantId === '0')
+            || thumbs[0];
+        activateGalleryButton(matched);
+    }
 }
 
 if (purchaseForm) {
