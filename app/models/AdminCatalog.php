@@ -17,16 +17,23 @@ final class AdminCatalog
     public function products(int $page, string $query): array
     {
         $term = '%' . strtr($query, ['!'=>'!!','%'=>'!%','_'=>'!_']) . '%';
+        // SKU uses ascii_bin. Only bind ASCII search terms to this column.
+        $skuFilter = '';
+        $params = [$term];
+        if ($query !== '' && preg_match('/\\A[\\x00-\\x7F]+\\z/', $query)) {
+            $skuFilter = " OR EXISTS (
+                SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.sku LIKE ? ESCAPE '!'
+            )";
+            $params[] = $term;
+        }
         $offset = ($page-1)*30;
         return $this->sql->all("
             SELECT p.id,p.slug,p.name,p.status,c.name AS category,b.name AS brand,
                 (SELECT MIN(v.price) FROM product_variants v WHERE v.product_id=p.id AND v.is_active=1) AS price
             FROM products p JOIN categories c ON c.id=p.category_id JOIN brands b ON b.id=p.brand_id
-            WHERE p.name LIKE ? ESCAPE '!' OR EXISTS (
-                SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.sku LIKE ? ESCAPE '!'
-            )
+            WHERE p.name LIKE ? ESCAPE '!'$skuFilter
             ORDER BY p.id DESC LIMIT 31 OFFSET $offset
-        ", [$term,$term]);
+        ", $params);
     }
 
     public function product(int $id): array
