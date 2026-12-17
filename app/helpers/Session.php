@@ -52,6 +52,7 @@ final class Session
     public static function signIn(int $userId, string $passwordHash): void
     {
         $guestCart = $_SESSION['guest_cart'] ?? null;
+        $cartSelected = $_SESSION['cart_selected'] ?? null;
         session_regenerate_id(true);
         $_SESSION = [
             'user_id' => $userId,
@@ -60,6 +61,9 @@ final class Session
         ];
         if ($guestCart !== null) {
             $_SESSION['guest_cart'] = $guestCart;
+        }
+        if ($cartSelected !== null) {
+            $_SESSION['cart_selected'] = $cartSelected;
         }
     }
 

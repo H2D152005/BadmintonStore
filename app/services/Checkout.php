@@ -43,12 +43,23 @@ final class Checkout
             && !isset($_SERVER['HTTP_X_FORWARDED_FOR']) && !isset($_SERVER['HTTP_FORWARDED']);
     }
 
-    public function quote(?int $cart, int $user, array $address, int $method, string $coupon, bool $lock = false, string $paymentCode = 'cod'): array
+    public function quote(?int $cart, int $user, array $address, int $method, string $coupon, bool $lock = false, string $paymentCode = 'cod', ?array $selectedIds = null): array
     {
         if ($paymentCode === 'demo_qr' && !self::localDemo()) {
             throw new HttpError(422, 'QR giả lập chỉ dùng trên localhost.');
         }
-        $lines = $this->cart->lines($cart, $lock);
+        $allLines = $this->cart->lines($cart, $lock);
+        if ($selectedIds !== null) {
+            $selectedMap = array_flip(array_map('intval', $selectedIds));
+            $lines = array_values(array_filter(
+                $allLines,
+                static fn (array $line): bool => isset($selectedMap[(int) $line['variant_id']])
+            ));
+            $partial = count($lines) < count($allLines);
+        } else {
+            $lines = $allLines;
+            $partial = false;
+        }
         if (!Cart::ready($lines)) {
             throw new HttpError(409, 'Giỏ hàng trống hoặc có sản phẩm không đủ tồn kho.');
         }
@@ -64,14 +75,15 @@ final class Checkout
         return [
             'cart'=>$cart, 'address'=>$address, 'shipping'=>$shipping,
             'lines'=>$lines, 'subtotal'=>$subtotal, 'fee'=>$fee, 'discount'=>$discount, 'payment'=>$payment,
+            'partial'=>$partial, 'selected_ids'=>array_map(static fn (array $line): int => (int) $line['variant_id'], $lines),
             'total'=>Cart::add($subtotal, $fee) - ($discount['amount'] ?? 0),
         ];
     }
 
-    public function place(array $user, array $address, int $method, string $coupon, string $note, string $key, string $expected, string $paymentCode = 'cod'): string
+    public function place(array $user, array $address, int $method, string $coupon, string $note, string $key, string $expected, string $paymentCode = 'cod', ?array $selectedIds = null): string
     {
         $id = (int) $user['id'];
-        return $this->sql->transaction(function () use ($user, $address, $method, $coupon, $note, $key, $expected, $paymentCode, $id): string {
+        return $this->sql->transaction(function () use ($user, $address, $method, $coupon, $note, $key, $expected, $paymentCode, $selectedIds, $id): string {
             $this->cart->lockUser($id);
             if ($number = $this->orders->replay($id, $key)) {
                 return $number;
@@ -80,7 +92,7 @@ final class Checkout
             if ($expected === '' || $cartId === null || $method === 0) {
                 throw new HttpError(409, 'Hãy tính lại tổng tiền trước khi đặt hàng.');
             }
-            $quote = $this->quote($cartId, $id, $address, $method, $coupon, true, $paymentCode);
+            $quote = $this->quote($cartId, $id, $address, $method, $coupon, true, $paymentCode, $selectedIds);
             if (!hash_equals($expected, self::fingerprint($quote, $note))) {
                 throw new HttpError(409, 'Giỏ hàng, địa chỉ hoặc chi phí đã thay đổi. Hãy kiểm tra lại trước khi đặt hàng.');
             }

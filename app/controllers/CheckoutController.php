@@ -35,7 +35,10 @@ final class CheckoutController
         $id = (int) $user['id'];
         $addresses = $this->addresses->all($id);
         $cartId = $this->cart->active($id, null);
-        $lines = $this->cart->lines($cartId);
+        $selectedIds = isset($_SESSION['cart_selected']) && is_array($_SESSION['cart_selected'])
+            ? array_values(array_unique(array_filter(array_map('intval', $_SESSION['cart_selected']), static fn (int $v): bool => $v > 0)))
+            : null;
+        $lines = $this->cart->lines($cartId, false, null, $selectedIds);
         $subtotal = Cart::subtotal($lines);
         $selected = (string) ($addresses[0]['id'] ?? 'manual');
         $entry = array_fill_keys(array_keys(self::ADDRESS_FIELDS), '');
@@ -95,8 +98,8 @@ final class CheckoutController
                 $resolved = $this->resolveAddress($id, $selected, $entry);
                 if ($action === 'place') {
                     $expected = $_SESSION['checkout_quotes'][$key] ?? '';
-                    $number = $this->checkout->place($user, $resolved, $shippingId, $coupon, $note, $key, $expected, $paymentCode);
-                    unset($_SESSION['checkout_quotes'][$key]);
+                    $number = $this->checkout->place($user, $resolved, $shippingId, $coupon, $note, $key, $expected, $paymentCode, $selectedIds);
+                    unset($_SESSION['checkout_quotes'][$key], $_SESSION['cart_selected']);
                     if ($paymentCode === 'demo_qr') {
                         Session::flash('Đã tạo đơn và giữ hàng. Thanh toán QR giả lập thành công, không thu tiền.');
                         Response::redirect('order', ['number'=>$number]);
@@ -106,7 +109,7 @@ final class CheckoutController
                         : 'Đã đặt hàng.');
                     Response::redirect('order', ['number'=>$number]);
                 }
-                $quote = $this->checkout->quote($cartId, $id, $resolved, $shippingId, $coupon, false, $paymentCode);
+                $quote = $this->checkout->quote($cartId, $id, $resolved, $shippingId, $coupon, false, $paymentCode, $selectedIds);
                 $shippingId = (int) $quote['shipping']['id'];
                 $key = bin2hex(random_bytes(32));
                 $_SESSION['checkout_quotes'][$key] = Checkout::fingerprint($quote, $note);
@@ -117,7 +120,7 @@ final class CheckoutController
                 }
                 $error = $failure->getMessage();
                 http_response_code($failure->status);
-                $lines = $this->cart->lines($this->cart->active($id, null));
+                $lines = $this->cart->lines($this->cart->active($id, null), false, null, $selectedIds);
                 $subtotal = Cart::subtotal($lines);
             }
         }

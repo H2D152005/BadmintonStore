@@ -59,13 +59,27 @@ final class Cart
         return (int) $this->sql->run('SELECT COALESCE(SUM(quantity), 0) FROM cart_items WHERE cart_id = ?', [$cartId])->fetchColumn();
     }
 
-    public function lines(?int $cartId, bool $lockPrices = false, ?int $variantId = null): array
+    public function lines(?int $cartId, bool $lockPrices = false, ?int $variantId = null, ?array $variantIds = null): array
     {
         if ($cartId === null) {
             return [];
         }
-        $parameters = $variantId === null ? [$cartId] : [$cartId, $variantId];
-        $filter = $variantId === null ? '' : ' AND ci.variant_id = ?';
+        if ($variantIds !== null) {
+            $variantIds = array_values(array_unique(array_filter(array_map('intval', $variantIds), static fn (int $id): bool => $id > 0)));
+            if (!$variantIds) {
+                return [];
+            }
+        }
+        $parameters = [$cartId];
+        $filter = '';
+        if ($variantId !== null) {
+            $filter .= ' AND ci.variant_id = ?';
+            $parameters[] = $variantId;
+        }
+        if ($variantIds !== null) {
+            $filter .= ' AND ci.variant_id IN (' . implode(',', array_fill(0, count($variantIds), '?')) . ')';
+            array_push($parameters, ...$variantIds);
+        }
         return $this->sql->all("
             WITH RECURSIVE visible AS (
                 SELECT id FROM categories WHERE parent_id IS NULL AND is_active = 1

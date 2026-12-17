@@ -53,13 +53,14 @@ final class Orders
 
     public function create(int $user, string $email, int $cart, string $key, array $quote, string $note): array
     {
+        $partial = !empty($quote['partial']);
         $number = 'BS-' . strtoupper(bin2hex(random_bytes(8)));
         $this->sql->run('
             INSERT INTO orders (order_number, checkout_key, cart_id, user_id, contact_email,
                 shipping_method_id, shipping_method_name, subtotal, shipping_fee, discount_total, grand_total, customer_note)
             VALUES (?, UNHEX(?), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ', [
-            $number, $key, $cart, $user, $email, $quote['shipping']['id'], $quote['shipping']['name'],
+            $number, $key, $partial ? null : $cart, $user, $email, $quote['shipping']['id'], $quote['shipping']['name'],
             $quote['subtotal'], $quote['fee'], $quote['discount']['amount'] ?? 0, $quote['total'], $note !== '' ? $note : null,
         ]);
         $id = $this->sql->id();
@@ -84,7 +85,16 @@ final class Orders
             ', [$id, $discount['promotion_id'], $discount['coupon_id'], $discount['name'], $discount['code'], $discount['target'], $discount['amount']]);
         }
         $this->history($id, $user, null, 'pending');
-        $this->sql->run("UPDATE carts SET status = 'converted' WHERE id = ?", [$cart]);
+        if ($partial) {
+            $purchasedIds = array_values(array_unique(array_map(static fn (array $line): int => (int) $line['variant_id'], $quote['lines'])));
+            if ($purchasedIds) {
+                $placeholders = implode(',', array_fill(0, count($purchasedIds), '?'));
+                $this->sql->run("DELETE FROM cart_items WHERE cart_id = ? AND variant_id IN ($placeholders)", [$cart, ...$purchasedIds]);
+                $this->sql->run('UPDATE carts SET updated_at = CURRENT_TIMESTAMP(6) WHERE id = ?', [$cart]);
+            }
+        } else {
+            $this->sql->run("UPDATE carts SET status = 'converted' WHERE id = ?", [$cart]);
+        }
         return [$id, $number];
     }
 

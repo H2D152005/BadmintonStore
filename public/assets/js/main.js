@@ -347,3 +347,75 @@ if (homeHero && window.matchMedia('(hover: hover) and (pointer: fine)').matches)
     });
 }
 
+const cartPage = document.querySelector('[data-cart-page]');
+if (cartPage) {
+    const selectAll = cartPage.querySelector('[data-cart-select-all]');
+    const itemChecks = Array.from(cartPage.querySelectorAll('[data-cart-select]'));
+    const enabledChecks = itemChecks.filter(input => !input.disabled);
+    const subtotalEl = cartPage.querySelector('[data-cart-subtotal]');
+    const countEl = cartPage.querySelector('[data-cart-selected-count]');
+    const summaryEl = cartPage.querySelector('[data-cart-selected-summary]');
+    const checkoutBtn = cartPage.querySelector('[data-cart-checkout]');
+    const emptyMsg = cartPage.querySelector('[data-cart-empty-selection]');
+    const checkoutForm = document.getElementById('cart-checkout-form');
+    const currencyFormatter = new Intl.NumberFormat('vi-VN');
+    let syncTimer = 0;
+
+    function syncCartSelectionToServer() {
+        if (!checkoutForm) return;
+        const body = new FormData();
+        const csrfInput = checkoutForm.querySelector('input[name="csrf"]');
+        if (csrfInput) body.set('csrf', csrfInput.value);
+        body.set('action', 'select');
+        enabledChecks.forEach(input => {
+            if (input.checked) body.append('selected[]', input.value);
+        });
+        fetch(checkoutForm.action, {
+            method: 'POST',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            body,
+        }).catch(() => {});
+    }
+
+    function updateCartSummary(persist = true) {
+        let selectedCount = 0;
+        let selectedSubtotal = 0;
+        enabledChecks.forEach(input => {
+            const line = input.closest('[data-cart-line]');
+            if (input.checked) {
+                selectedCount += 1;
+                selectedSubtotal += Number(line?.dataset.amount || 0);
+                line?.classList.remove('is-unselected');
+            } else {
+                line?.classList.add('is-unselected');
+            }
+        });
+
+        if (selectAll) {
+            selectAll.checked = enabledChecks.length > 0 && selectedCount === enabledChecks.length;
+            selectAll.indeterminate = selectedCount > 0 && selectedCount < enabledChecks.length;
+        }
+        if (subtotalEl) subtotalEl.textContent = currencyFormatter.format(selectedSubtotal) + ' ₫';
+        if (countEl) countEl.textContent = selectedCount + ' sản phẩm';
+        if (summaryEl) summaryEl.textContent = 'Đã chọn ' + selectedCount + '/' + enabledChecks.length;
+        if (checkoutBtn) checkoutBtn.disabled = selectedCount === 0;
+        if (emptyMsg) emptyMsg.hidden = selectedCount > 0;
+
+        if (persist) {
+            clearTimeout(syncTimer);
+            syncTimer = setTimeout(syncCartSelectionToServer, 180);
+        }
+    }
+
+    if (selectAll) {
+        selectAll.addEventListener('change', () => {
+            enabledChecks.forEach(input => { input.checked = selectAll.checked; });
+            updateCartSummary(true);
+        });
+    }
+    enabledChecks.forEach(input => {
+        input.addEventListener('change', () => updateCartSummary(true));
+    });
+    updateCartSummary(false);
+}
+
