@@ -1,6 +1,30 @@
-<?php $statusLabels=['draft'=>'Bản nháp','active'=>'Đang bán','archived'=>'Đã lưu trữ']; ?>
+<?php
+$statusLabels=['draft'=>'Bản nháp','active'=>'Đang bán','archived'=>'Đã lưu trữ'];
+$listQuery = array_filter(['p'=>$page>1?$page:null,'q'=>$query!==''?$query:null], static fn($v)=>$v!==null);
+$autoOpen = $id > 0 || param('create') === '1' || isset($adminError);
+$modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 'Thêm sản phẩm';
+?>
 <section class="admin-panel">
-    <h2><?= $id?'Thông tin sản phẩm':'Thêm sản phẩm' ?></h2>
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="m-0">Danh sách sản phẩm</h2>
+        <?php adminAddButton('products', $id, '+ Thêm sản phẩm'); ?>
+    </div>
+    <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
+        <input type="hidden" name="page" value="admin"><input type="hidden" name="section" value="products">
+        <?php adminField('Tìm tên hoặc SKU','q',$query,'search',[],false); ?><button class="btn btn-primary">Tìm</button>
+    </form>
+    <?php adminTable(['Sản phẩm','Danh mục','Thương hiệu','Giá từ','Trạng thái','Thao tác'],array_map(static fn($r)=>[
+        $r['name'],$r['category'],$r['brand'],$r['price']===null?'—':money((int)$r['price']),$statusLabels[$r['status']],
+        static function () use ($r,$listQuery): void { ?>
+            <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= adminUrl('products',['id'=>$r['id']] + $listQuery) ?>">Sửa</a>
+                <?php if ($r['status']!=='archived'): adminStart('archive',(int)$r['id'],false,'Xóa sản phẩm khỏi danh mục đang bán? Lịch sử đơn hàng được giữ lại.'); ?>
+                    <button class="btn btn-outline-danger">Xóa</button></form><?php endif; ?></div>
+        <?php },
+    ],array_slice($records,0,30))); adminPager('products',$page,count($records)>30,['q'=>$query]); ?>
+</section>
+<?php adminModalStart($modalTitle, $autoOpen, 'modal-xl', adminUrl('products', $listQuery), $adminError ?? ''); ?>
+<section class="admin-panel">
+    <h2><?= $id?'Thông tin sản phẩm':'Thông tin sản phẩm mới' ?></h2>
     <?php adminStart('save',$id); ?>
     <div class="admin-fields">
         <?php adminField('Tên sản phẩm','name',$record['name']??''); adminField('Slug','slug',$record['slug']??'');
@@ -11,7 +35,11 @@
         adminField('Tóm tắt','summary',$record['summary']??'','textarea',[],false);
         adminField('Mô tả','description',$record['description']??'','textarea',[],false); ?>
     </div>
-    <button class="btn btn-primary">Lưu sản phẩm</button> <?php if ($id): ?><a class="btn btn-outline-primary" href="<?= adminUrl('products') ?>">Thêm sản phẩm</a><?php endif; ?>
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary">Lưu sản phẩm</button>
+        <?php if ($id): ?><a class="btn btn-outline-primary" href="<?= adminUrl('products', ['create'=>1] + $listQuery) ?>">+ Thêm sản phẩm mới</a><?php endif; ?>
+        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Đóng</button>
+    </div>
     </form>
 </section>
 <?php if ($id): ?>
@@ -20,7 +48,7 @@
         <h2>Phiên bản và giá</h2>
         <?php adminTable(['SKU','Phiên bản','Giá bán','Giá gốc','Trạng thái',''],array_map(static fn($r)=>[
             $r['sku'],$r['display_name'],money((int)$r['price']),$r['compare_at_price']===null?'—':money((int)$r['compare_at_price']),$r['is_active']?'Đang bán':'Ẩn',
-            static function () use ($r,$id): void { ?><a href="<?= adminUrl('products',['id'=>$id,'sub'=>$r['id']]) ?>#sku">Sửa SKU</a><?php },
+            static function () use ($r,$id,$listQuery): void { ?><a href="<?= adminUrl('products',['id'=>$id,'sub'=>$r['id']] + $listQuery) ?>#sku">Sửa SKU</a><?php },
         ],$variants)); ?>
         <h3 class="h6 mt-3" id="sku"><?= $sub?'Sửa SKU':'Thêm SKU' ?></h3>
         <?php adminStart('sku',$id); ?><input type="hidden" name="sku_id" value="<?= $sub ?>">
@@ -33,7 +61,7 @@
             adminField('Thứ tự','sort_order',$variant['sort_order']??0,'number');
             adminField('Đang bán','is_active',$variant['is_active']??1,'checkbox'); ?>
         </div>
-        <button class="btn btn-primary">Lưu SKU</button> <?php if ($sub): ?><a class="btn btn-outline-primary" href="<?= adminUrl('products',['id'=>$id]) ?>#sku">Thêm SKU</a><?php endif; ?>
+        <button class="btn btn-primary">Lưu SKU</button> <?php if ($sub): ?><a class="btn btn-outline-primary" href="<?= adminUrl('products',['id'=>$id] + $listQuery) ?>#sku">Thêm SKU</a><?php endif; ?>
         </form>
     </section>
     <?php if ($sub && $variantAttrs['rows']): $attrs=$variantAttrs; $skuId=$sub; require __DIR__.'/product-attrs.php'; endif; ?>
@@ -53,17 +81,4 @@
         </div>
     </section>
 <?php endif; ?>
-<section class="admin-panel"><h2>Danh sách sản phẩm</h2>
-    <form method="get" class="d-flex flex-wrap align-items-end gap-2 mb-3">
-        <input type="hidden" name="page" value="admin"><input type="hidden" name="section" value="products">
-        <?php adminField('Tìm tên hoặc SKU','q',$query,'search',[],false); ?><button class="btn btn-primary">Tìm</button>
-    </form>
-    <?php adminTable(['Sản phẩm','Danh mục','Thương hiệu','Giá từ','Trạng thái','Thao tác'],array_map(static fn($r)=>[
-        $r['name'],$r['category'],$r['brand'],$r['price']===null?'—':money((int)$r['price']),$statusLabels[$r['status']],
-        static function () use ($r): void { ?>
-            <div class="d-flex gap-2"><a class="btn btn-outline-primary" href="<?= adminUrl('products',['id'=>$r['id']]) ?>">Sửa</a>
-                <?php if ($r['status']!=='archived'): adminStart('archive',(int)$r['id'],false,'Xóa sản phẩm khỏi danh mục đang bán? Lịch sử đơn hàng được giữ lại.'); ?>
-                    <button class="btn btn-outline-danger">Xóa</button></form><?php endif; ?></div>
-        <?php },
-    ],array_slice($records,0,30))); adminPager('products',$page,count($records)>30,['q'=>$query]); ?>
-</section>
+<?php adminModalEnd(); ?>

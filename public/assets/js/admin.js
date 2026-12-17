@@ -21,3 +21,19 @@ dialog.querySelector('[data-confirm-yes]').addEventListener('click', () => {
     pendingForm.requestSubmit(pendingButton || undefined);
     confirmedForm = null;
 });
+
+document.addEventListener('DOMContentLoaded', () => {
+    const adminModalEl = document.querySelector('[data-admin-modal]');
+    if (!adminModalEl || !window.bootstrap?.Modal) return;
+    if (adminModalEl.dataset.autoOpen === 'true') {
+        window.bootstrap.Modal.getOrCreateInstance(adminModalEl).show();
+    }
+    const closeUrl = adminModalEl.dataset.closeUrl;
+    if (closeUrl) {
+        adminModalEl.addEventListener('hidden.bs.modal', () => {
+            if (window.location.search.includes('id=') || window.location.search.includes('create=')) {
+                window.history.replaceState(null, '', closeUrl);
+            }
+        });
+    }
+});

@@ -35,6 +35,10 @@
 .admin-chart-fill.is-negative { background:#b64242; }
 .admin-dialog { width:min(440px,calc(100% - 25px)); padding:24px; border:0; border-radius:12px; color:#15283a; }
 .admin-dialog::backdrop { background:#091b2db3; }
+.admin-modal .modal-content { border:1px solid #dce7ef; border-radius:14px; background:#f2f6fa; }
+.admin-modal .modal-header { background:#fff; border-bottom:1px solid #dce7ef; padding:16px 22px; }
+.admin-modal .modal-body { padding:18px clamp(14px,2vw,22px); }
+.admin-modal .admin-panel:last-child { margin-bottom:0; }
 .admin-thumb { max-width:75px; max-height:75px; border-radius:8px; object-fit:cover; }
 @media (max-width:991px) { .admin-shell { display:block; } .admin-sidebar { position:fixed; height:100%; } }
 @media (max-width:640px) { .admin-grid { grid-template-columns:1fr; } .admin-user { display:none; } .admin-top .btn { font-size:.78rem; } .admin-crumb { overflow-wrap:anywhere; } }

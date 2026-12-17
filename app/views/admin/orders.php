@@ -1,10 +1,22 @@
-<?php $orderStates=[''=>'Tất cả','pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','processing'=>'Đang chuẩn bị','shipped'=>'Đang giao','completed'=>'Hoàn thành','cancelled'=>'Đã hủy']; ?>
+<?php
+$orderStates=[''=>'Tất cả','pending'=>'Chờ xác nhận','confirmed'=>'Đã xác nhận','processing'=>'Đang chuẩn bị','shipped'=>'Đang giao','completed'=>'Hoàn thành','cancelled'=>'Đã hủy'];
+$listQuery = array_filter(['p'=>$page>1?$page:null,'status'=>$status!==''?$status:null], static fn($v)=>$v!==null);
+?>
+<section class="admin-panel"><h2>Danh sách đơn hàng</h2>
+    <form method="get" class="d-flex gap-2 flex-wrap align-items-end mb-3">
+        <input type="hidden" name="page" value="admin"><input type="hidden" name="section" value="orders">
+        <?php adminField('Trạng thái','status',$status,'select',$orderStates,false); ?><button class="btn btn-primary">Lọc</button>
+    </form>
+    <?php adminTable(['Mã đơn','Người nhận','Trạng thái','Tổng','Ngày đặt'],array_map(static fn($r)=>[
+        static function () use ($r,$listQuery): void { ?><a href="<?= adminUrl('orders',['id'=>$r['id']] + $listQuery) ?>"><?= e($r['order_number']) ?></a><?php },
+        ($access->allows('orders.manage') || $access->allows('shipments.manage'))?($r['recipient_name']??'—'):'—',
+        orderStatus($r['status']),money((int)$r['grand_total']),storeDate($r['created_at']),
+    ],array_slice($records,0,30))); adminPager('orders',$page,count($records)>30,['status'=>$status]); ?>
+</section>
 <?php if ($detail):
-    $header=$detail['header']; $state=$header['status']; $address=$detail['address']; ?>
+    $header=$detail['header']; $state=$header['status']; $address=$detail['address'];
+    adminModalStart($header['order_number'] . ' · ' . orderStatus($state), true, 'modal-xl', adminUrl('orders', $listQuery), $adminError ?? ''); ?>
     <section class="admin-panel">
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-            <h2 class="m-0"><?= e($header['order_number']) ?> · <?= e(orderStatus($state)) ?></h2><a href="<?= adminUrl('orders') ?>">Về danh sách</a>
-        </div>
         <?php if ($address && ($access->allows('orders.manage') || $access->allows('shipments.manage'))): ?>
             <p><?= e($address['recipient_name'] . ' · ' . $address['phone']) ?><br><?= e(implode(', ',array_filter([$address['address_line'],$address['ward'],$address['district'],$address['province'],$address['country_code']]))) ?></p>
         <?php endif; ?>
@@ -69,15 +81,5 @@
             <?php endforeach; ?>
         </section>
     <?php endif; ?>
+    <?php adminModalEnd(); ?>
 <?php endif; ?>
-<section class="admin-panel"><h2>Danh sách đơn hàng</h2>
-    <form method="get" class="d-flex gap-2 flex-wrap align-items-end mb-3">
-        <input type="hidden" name="page" value="admin"><input type="hidden" name="section" value="orders">
-        <?php adminField('Trạng thái','status',$status,'select',$orderStates,false); ?><button class="btn btn-primary">Lọc</button>
-    </form>
-    <?php adminTable(['Mã đơn','Người nhận','Trạng thái','Tổng','Ngày đặt'],array_map(static fn($r)=>[
-        static function () use ($r): void { ?><a href="<?= adminUrl('orders',['id'=>$r['id']]) ?>"><?= e($r['order_number']) ?></a><?php },
-        ($access->allows('orders.manage') || $access->allows('shipments.manage'))?($r['recipient_name']??'—'):'—',
-        orderStatus($r['status']),money((int)$r['grand_total']),storeDate($r['created_at']),
-    ],array_slice($records,0,30))); adminPager('orders',$page,count($records)>30,['status'=>$status]); ?>
-</section>

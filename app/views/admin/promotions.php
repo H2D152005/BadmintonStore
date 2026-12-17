@@ -1,4 +1,24 @@
-<section class="admin-panel"><h2><?= $id?'Chỉnh sửa mã':'Thêm mã giảm giá' ?></h2>
+<?php
+$listQuery = array_filter(['p'=>$page>1?$page:null], static fn($v)=>$v!==null);
+$autoOpen = $id > 0 || param('create') === '1' || isset($adminError);
+$modalTitle = $id ? ('Chỉnh sửa mã: ' . ($record['code'] ?? '')) : 'Thêm mã giảm giá';
+?>
+<section class="admin-panel">
+    <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+        <h2 class="m-0">Mã hiện có</h2>
+        <?php adminAddButton('promotions', $id, '+ Thêm mã giảm giá'); ?>
+    </div>
+    <?php adminTable(['Mã','Chương trình','Giá trị','Đã dùng','Trạng thái','Thao tác'],array_map(static fn($r)=>[
+        $r['code'],$r['name'],$r['discount_type']==='percent'?$r['percent_off'].'%':money((int)$r['amount_off']),
+        $r['uses'],$r['is_active']&&$r['campaign_active']?'Đã bật':'Đã tắt',
+        static function () use ($r,$listQuery): void { ?><div class="d-flex gap-2">
+            <a class="btn btn-outline-primary" href="<?= adminUrl('promotions',['id'=>$r['id']] + $listQuery) ?>">Sửa</a>
+            <?php if ($r['is_active']): adminStart('disable',(int)$r['id'],false,'Tắt mã giảm giá này?'); ?><button class="btn btn-outline-danger">Tắt mã</button></form><?php endif; ?>
+        </div><?php },
+    ],array_slice($records,0,30))); adminPager('promotions',$page,count($records)>30); ?>
+</section>
+<?php adminModalStart($modalTitle, $autoOpen, 'modal-xl', adminUrl('promotions', $listQuery), $adminError ?? ''); ?>
+<section class="admin-panel">
     <?php if ($id): ?><p class="text-secondary small">Các điều kiện chương trình áp dụng cho mọi mã liên kết với chương trình này.</p><?php endif; ?>
     <?php adminStart('save',$id); ?>
     <div class="admin-fields">
@@ -19,16 +39,12 @@
         adminField('Kết thúc (giờ Việt Nam)','ends_at',adminDate($record['ends_at']??null),'datetime-local',[],false);
         adminField('Bật chương trình','campaign_active',$record['is_active']??1,'checkbox');
         adminField('Bật mã','coupon_active',$record['coupon_active']??1,'checkbox'); ?>
-    </div><button class="btn btn-primary">Lưu mã giảm giá</button>
-    <?php if ($id): ?><a class="btn btn-outline-primary" href="<?= adminUrl('promotions') ?>">Thêm mã</a><?php endif; ?></form>
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-primary">Lưu mã giảm giá</button>
+        <?php if ($id): ?><a class="btn btn-outline-primary" href="<?= adminUrl('promotions', ['create'=>1] + $listQuery) ?>">+ Thêm mã mới</a><?php endif; ?>
+        <button class="btn btn-outline-secondary" type="button" data-bs-dismiss="modal">Đóng</button>
+    </div>
+    </form>
 </section>
-<section class="admin-panel"><h2>Mã hiện có</h2>
-    <?php adminTable(['Mã','Chương trình','Giá trị','Đã dùng','Trạng thái','Thao tác'],array_map(static fn($r)=>[
-        $r['code'],$r['name'],$r['discount_type']==='percent'?$r['percent_off'].'%':money((int)$r['amount_off']),
-        $r['uses'],$r['is_active']&&$r['campaign_active']?'Đã bật':'Đã tắt',
-        static function () use ($r): void { ?><div class="d-flex gap-2">
-            <a class="btn btn-outline-primary" href="<?= adminUrl('promotions',['id'=>$r['id']]) ?>">Sửa</a>
-            <?php if ($r['is_active']): adminStart('disable',(int)$r['id'],false,'Tắt mã giảm giá này?'); ?><button class="btn btn-outline-danger">Tắt mã</button></form><?php endif; ?>
-        </div><?php },
-    ],array_slice($records,0,30))); adminPager('promotions',$page,count($records)>30); ?>
-</section>
+<?php adminModalEnd(); ?>

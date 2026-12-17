@@ -116,25 +116,41 @@ final class Catalog
             WHERE p.status = \'active\' AND (p.published_at IS NULL OR p.published_at <= UTC_TIMESTAMP(6))
             AND p.category_id IN (' . self::slots($categoryIds) . ')';
         $params = $categoryIds;
+        $scores = [];
+        $rankParams = [];
         if ($criteria['query'] !== '') {
-            $needle = '%' . strtr($criteria['query'], ['!'=>'!!', '%'=>'!%', '_'=>'!_']) . '%';
-            if (self::isAscii($criteria['query'])) {
-                $from .= " AND (p.name LIKE ? ESCAPE '!' OR b.name LIKE ? ESCAPE '!' OR v.sku LIKE ? ESCAPE '!')";
-                array_push($params, $needle, $needle, $needle);
-            } else {
-                $from .= " AND (p.name LIKE ? ESCAPE '!' OR b.name LIKE ? ESCAPE '!')";
-                array_push($params, $needle, $needle);
+            $tokens = preg_split('/[\s,;.!?\/]+/u', trim($criteria['query']), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+            $tokens = array_slice(array_values(array_unique($tokens)), 0, 6);
+            if ($tokens) {
+                $fullNeedle = '%' . strtr(trim($criteria['query']), ['!'=>'!!', '%'=>'!%', '_'=>'!_']) . '%';
+                $scores[] = "CASE WHEN p.name LIKE ? ESCAPE '!' THEN 10 ELSE 0 END";
+                $rankParams[] = $fullNeedle;
+                $tokenParts = [];
+                foreach ($tokens as $token) {
+                    $needle = '%' . strtr($token, ['!'=>'!!', '%'=>'!%', '_'=>'!_']) . '%';
+                    $scores[] = "CASE WHEN p.name LIKE ? ESCAPE '!' THEN 4 ELSE 0 END";
+                    $scores[] = "CASE WHEN b.name LIKE ? ESCAPE '!' THEN 3 ELSE 0 END";
+                    $scores[] = "CASE WHEN c.name LIKE ? ESCAPE '!' THEN 2 ELSE 0 END";
+                    array_push($rankParams, $needle, $needle, $needle);
+                    if (self::isAscii($token)) {
+                        $scores[] = "CASE WHEN v.sku LIKE ? ESCAPE '!' THEN 5 ELSE 0 END";
+                        $rankParams[] = $needle;
+                        $tokenParts[] = "(p.name LIKE ? ESCAPE '!' OR b.name LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!' OR v.display_name LIKE ? ESCAPE '!' OR p.summary LIKE ? ESCAPE '!' OR v.sku LIKE ? ESCAPE '!')";
+                        array_push($params, $needle, $needle, $needle, $needle, $needle, $needle);
+                    } else {
+                        $tokenParts[] = "(p.name LIKE ? ESCAPE '!' OR b.name LIKE ? ESCAPE '!' OR c.name LIKE ? ESCAPE '!' OR v.display_name LIKE ? ESCAPE '!' OR p.summary LIKE ? ESCAPE '!')";
+                        array_push($params, $needle, $needle, $needle, $needle, $needle);
+                    }
+                }
+                $from .= ' AND (' . implode(' AND ', $tokenParts) . ')';
             }
         }
-        $rank = '0';
-        $rankParams = [];
         if (!empty($criteria['slugs'])) {
             $from .= ' AND p.slug IN (' . self::slots($criteria['slugs']) . ')';
             array_push($params, ...$criteria['slugs']);
         }
         if (!empty($criteria['terms'])) {
             $termParts = [];
-            $scores = [];
             foreach (array_slice($criteria['terms'], 0, 5) as $term) {
                 $needle = '%' . strtr($term, ['!'=>'!!', '%'=>'!%', '_'=>'!_']) . '%';
                 $scores[] = "CASE WHEN p.name LIKE ? ESCAPE '!' THEN 4 ELSE 0 END";
@@ -150,8 +166,8 @@ final class Catalog
                 }
             }
             $from .= ' AND (' . implode(' OR ', $termParts) . ')';
-            $rank = implode(' + ', $scores);
         }
+        $rank = $scores ? implode(' + ', $scores) : '0';
         if ($criteria['brands']) {
             $from .= ' AND b.slug IN (' . self::slots($criteria['brands']) . ')';
             array_push($params, ...$criteria['brands']);

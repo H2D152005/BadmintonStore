@@ -80,3 +80,31 @@ function adminPager(string $section, int $page, bool $more, array $query = []): 
         echo '</nav>';
     }
 }
+
+function adminAddButton(string $section, int $id, string $label): void
+{
+    if ($id > 0) {
+        echo '<a class="btn btn-primary" href="' . adminUrl($section, ['create' => 1]) . '">' . e($label) . '</a>';
+        return;
+    }
+    echo '<button class="btn btn-primary" type="button" data-bs-toggle="modal" data-bs-target="#admin-editor-modal">' . e($label) . '</button>';
+}
+
+function adminModalStart(string $title, bool $autoOpen = false, string $size = 'modal-xl', string $closeUrl = '', string $error = ''): void
+{
+    $auto = $autoOpen ? ' data-auto-open="true"' : '';
+    $closeAttr = $closeUrl !== '' ? ' data-close-url="' . $closeUrl . '"' : '';
+    echo '<div class="modal fade admin-modal" id="admin-editor-modal" tabindex="-1" aria-labelledby="admin-editor-title" aria-hidden="true" data-admin-modal' . $auto . $closeAttr . '>';
+    echo '<div class="modal-dialog modal-dialog-scrollable ' . e($size) . '"><div class="modal-content">';
+    echo '<div class="modal-header"><h2 class="modal-title h5 m-0" id="admin-editor-title">' . e($title) . '</h2>';
+    echo '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Đóng"></button></div>';
+    echo '<div class="modal-body">';
+    if ($error !== '') {
+        echo '<p class="alert alert-danger" role="alert">' . e($error) . '</p>';
+    }
+}
+
+function adminModalEnd(): void
+{
+    echo '</div></div></div></div>';
+}
