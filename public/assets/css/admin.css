@@ -40,6 +40,11 @@
 .admin-modal .modal-body { padding:18px clamp(14px,2vw,22px); }
 .admin-modal .admin-panel:last-child { margin-bottom:0; }
 .admin-thumb { max-width:75px; max-height:75px; border-radius:8px; object-fit:cover; }
+@media (min-width:992px) {
+    .admin-modal { padding-left:240px!important; padding-right:16px; }
+    .admin-modal .modal-dialog { width:min(100%,calc(100vw - 272px)); }
+    .admin-body .modal-backdrop { left:240px; }
+}
 @media (max-width:991px) { .admin-shell { display:block; } .admin-sidebar { position:fixed; height:100%; } }
 @media (max-width:640px) { .admin-grid { grid-template-columns:1fr; } .admin-user { display:none; } .admin-top .btn { font-size:.78rem; } .admin-crumb { overflow-wrap:anywhere; } }
 

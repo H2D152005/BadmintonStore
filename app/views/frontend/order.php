@@ -22,6 +22,76 @@
                 <h2>Kiện giao hàng</h2>
                 <ul><?php foreach ($orderShipments as $shipment): ?><li><?= e(shipmentStatus($shipment['status'])) ?><?= $shipment['tracking_number'] ? ' · ' . e($shipment['carrier_code'] . ' ' . $shipment['tracking_number']) : '' ?></li><?php endforeach; ?></ul>
             <?php endif; ?>
+            <?php
+            $reviewProducts = [];
+            foreach ($orderItems as $item) {
+                $pid = (int) ($item['product_id'] ?? 0);
+                if ($pid > 0 && !isset($reviewProducts[$pid])) {
+                    $reviewProducts[$pid] = $item;
+                }
+            }
+            ?>
+            <?php if ($reviewProducts): ?>
+                <div class="order-reviews" id="order-reviews">
+                    <h2>Đánh giá sản phẩm</h2>
+                    <?php if ($order['status'] !== 'completed'): ?>
+                        <p class="text-secondary small mb-0">
+                            <?= $order['status'] === 'cancelled'
+                                ? 'Đơn hàng đã hủy nên không thể đánh giá.'
+                                : 'Bạn có thể đánh giá các sản phẩm trong đơn sau khi đơn hàng chuyển sang trạng thái Đã hoàn thành.' ?>
+                        </p>
+                    <?php else: ?>
+                        <?php foreach ($reviewProducts as $pid => $item): ?>
+                            <article class="order-review-item">
+                                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                    <strong>
+                                        <?php if (!empty($item['product_slug'])): ?>
+                                            <a href="<?= e(route('product', ['id' => $item['product_slug']])) ?>"><?= e($item['product_name']) ?></a>
+                                        <?php else: ?>
+                                            <?= e($item['product_name']) ?>
+                                        <?php endif; ?>
+                                    </strong>
+                                    <?php if ($item['reviewed_rating'] !== null): ?>
+                                        <span class="stock-tag">Đã đánh giá · <?= (int) $item['reviewed_rating'] ?>/5 ★</span>
+                                    <?php endif; ?>
+                                </div>
+                                <?php if ($item['reviewed_rating'] !== null): ?>
+                                    <?php if (!empty($item['reviewed_title'])): ?><p class="fw-semibold mb-1"><?= e($item['reviewed_title']) ?></p><?php endif; ?>
+                                    <p class="mb-0 text-secondary"><?= nl2br(e($item['reviewed_body'] ?? '')) ?></p>
+                                <?php elseif ($canReviewOrder): ?>
+                                    <form class="stack-form" method="post" action="<?= e(route('order', ['number' => $order['order_number']])) ?>">
+                                        <?= csrfField() ?>
+                                        <input type="hidden" name="action" value="review">
+                                        <input type="hidden" name="product_id" value="<?= $pid ?>">
+                                        <div>
+                                            <span class="form-label d-block mb-1">Chọn số sao</span>
+                                            <div class="star-rating" role="radiogroup" aria-label="Chọn số sao cho <?= e($item['product_name']) ?>">
+                                                <?php for ($star = 5; $star >= 1; $star--): ?>
+                                                    <input type="radio" id="star-<?= $pid ?>-<?= $star ?>" name="rating" value="<?= $star ?>" <?= $star === 5 ? 'checked' : '' ?> required>
+                                                    <label for="star-<?= $pid ?>-<?= $star ?>" title="<?= $star ?> sao">★</label>
+                                                <?php endfor; ?>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label class="form-label" for="review-title-<?= $pid ?>">Tiêu đề (tùy chọn)</label>
+                                            <input class="form-control" id="review-title-<?= $pid ?>" name="title" maxlength="140" placeholder="Ví dụ: Vợt nhẹ, đánh rất thoát cầu">
+                                        </div>
+                                        <div>
+                                            <label class="form-label" for="review-body-<?= $pid ?>">Nhận xét của bạn</label>
+                                            <textarea class="form-control" id="review-body-<?= $pid ?>" name="body" maxlength="2000" rows="2" required placeholder="Chia sẻ cảm nhận sau khi sử dụng..."></textarea>
+                                        </div>
+                                        <div>
+                                            <button type="submit" class="btn btn-primary">Gửi đánh giá</button>
+                                        </div>
+                                    </form>
+                                <?php else: ?>
+                                    <p class="small text-secondary mb-0">Tài khoản hiện không có quyền gửi đánh giá.</p>
+                                <?php endif; ?>
+                            </article>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
+            <?php endif; ?>
         </section>
         <aside class="surface totals-card">
             <h2>Thanh toán</h2>

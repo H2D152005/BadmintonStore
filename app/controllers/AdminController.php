@@ -62,18 +62,23 @@ final class AdminController
         if (!isset($nav[$section])) throw new HttpError(403,'Tài khoản không có quyền mở mục này.');
         $data=['section'=>$section,'adminNav'=>$nav,'adminTitle'=>$nav[$section],'adminView'=>$section];
         if ($method==='POST') {
-            Session::verifyCsrf();
-            try {
-                $this->mutate($section,new AdminInput($_POST));
-            } catch (HttpError $error) {
-                if (!in_array($error->status,[409,422],true)) throw $error;
-                http_response_code($error->status);
-                $data['adminError']=$error->getMessage();
-            } catch (PDOException $error) {
-                $code=(int)($error->errorInfo[1] ?? 0);
-                if (!in_array($code,[1062,1452,3819],true)) throw $error;
-                http_response_code(422);
-                $data['adminError']=$code===1062?'Mã, tên hoặc thông tin duy nhất đã tồn tại.':'Dữ liệu tham chiếu hoặc giá trị không hợp lệ.';
+            if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+                http_response_code(413);
+                $data['adminError']='Tệp tải lên vượt giới hạn dung lượng của máy chủ.';
+            } else {
+                Session::verifyCsrf();
+                try {
+                    $this->mutate($section,new AdminInput($_POST));
+                } catch (HttpError $error) {
+                    if (!in_array($error->status,[409,413,422],true)) throw $error;
+                    http_response_code($error->status);
+                    $data['adminError']=$error->getMessage();
+                } catch (PDOException $error) {
+                    $code=(int)($error->errorInfo[1] ?? 0);
+                    if (!in_array($code,[1062,1452,3819],true)) throw $error;
+                    http_response_code(422);
+                    $data['adminError']=$code===1062?'Mã, tên hoặc thông tin duy nhất đã tồn tại.':'Dữ liệu tham chiếu hoặc giá trị không hợp lệ.';
+                }
             }
         }
         return array_replace($data,$this->page($section));

@@ -73,11 +73,12 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
                 <input type="hidden" name="image_id" value="<?= e($image['id']) ?>"><button class="btn btn-outline-danger">Xóa ảnh</button></form><?php },
         ],$images)); ?>
         <div class="mt-3"><?php adminStart('upload',$id,true); ?>
-            <div class="admin-fields"><?php adminField('Ảnh (JPEG, PNG, WebP, tối đa 5 MB)','image','','file');
+            <div class="admin-fields"><?php adminField('Ảnh (JPEG, PNG, WebP, tối đa 5 MB)','image','','file',[],false);
+            adminField('Hoặc URL ảnh (https://... hoặc assets/images/...)','image_url','','text',[],false);
             adminField('Văn bản thay thế','alt_text','','text',[],false);
             adminField('Phiên bản','variant_id','','select',[''=>'Tất cả']+array_column($variants,'sku','id'),false);
             adminField('Thứ tự','sort_order',0,'number'); ?></div>
-            <button class="btn btn-primary">Tải ảnh lên</button></form>
+            <button class="btn btn-primary">Thêm ảnh</button></form>
         </div>
     </section>
 <?php endif; ?>

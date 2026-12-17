@@ -18,6 +18,20 @@ final class ReviewController
 
     public function create(int $user, int $product, string $slug): never
     {
+        $this->submit($user, $product);
+        Session::flash('Đã đăng đánh giá của bạn.');
+        Response::redirect('product', ['id'=>$slug]);
+    }
+
+    public function createFromOrder(int $user, int $product, string $orderNumber): never
+    {
+        $this->submit($user, $product);
+        Session::flash('Đã gửi đánh giá cho sản phẩm.');
+        Response::redirect('order', ['number'=>$orderNumber]);
+    }
+
+    private function submit(int $user, int $product): void
+    {
         Session::verifyCsrf();
         $rating = Input::integer($_POST, 'rating');
         $title = Input::field($_POST, 'title', 140);
@@ -28,7 +42,5 @@ final class ReviewController
             throw new HttpError(422, 'Chọn số sao từ 1 đến 5 và nhập nhận xét tối đa 2.000 ký tự.');
         }
         $this->reviews->create($user, $product, $rating, $title, $body);
-        Session::flash('Đã đăng đánh giá của bạn.');
-        Response::redirect('product', ['id'=>$slug]);
     }
 }

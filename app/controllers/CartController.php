@@ -112,6 +112,16 @@ final class CartController
                 $_SESSION['cart_selected'] = $current;
             }
         }
+        if ($action === 'update' && ($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest') {
+            $cartId = $this->active();
+            $updatedLine = $this->cart->lines($cartId, false, $variant)[0] ?? null;
+            Response::json([
+                'ok' => true,
+                'quantity' => $updatedLine ? (int) $updatedLine['quantity'] : $quantity,
+                'line_amount' => $updatedLine ? Cart::amount($updatedLine) : 0,
+                'cart_count' => $this->cart->count($cartId),
+            ]);
+        }
         Session::flash(match ($action) {
             'remove' => 'Đã xóa sản phẩm khỏi giỏ.',
             'update' => 'Đã cập nhật giỏ hàng.',

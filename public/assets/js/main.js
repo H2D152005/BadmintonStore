@@ -373,9 +373,93 @@ if (cartPage) {
         fetch(checkoutForm.action, {
             method: 'POST',
             headers: { 'X-Requested-With': 'XMLHttpRequest' },
+            keepalive: true,
             body,
         }).catch(() => {});
     }
+
+    function applyLineQuantityUI(line, qty) {
+        const unitPrice = Number(line?.dataset.unitPrice || 0);
+        const amount = unitPrice * qty;
+        line.dataset.amount = String(amount);
+        const amountEl = line.querySelector('[data-cart-line-amount]');
+        if (amountEl) {
+            amountEl.textContent = currencyFormatter.format(amount) + ' ₫';
+        }
+        updateCartSummary(false);
+    }
+
+    function updateCartHeaderBadge(count) {
+        const cartLink = document.querySelector('.cart-link');
+        if (!cartLink) return;
+        let badge = cartLink.querySelector('b');
+        if (count > 0) {
+            if (!badge) {
+                badge = document.createElement('b');
+                cartLink.appendChild(badge);
+            }
+            badge.textContent = String(count);
+        } else if (badge) {
+            badge.remove();
+        }
+    }
+
+    const qtyTimers = new WeakMap();
+    cartPage.querySelectorAll('[data-cart-update-form]').forEach(form => {
+        const input = form.querySelector('input[name="quantity"]');
+        const line = form.closest('[data-cart-line]');
+        if (!input || !line) return;
+
+        const scheduleSave = () => {
+            const qty = quantityWithinLimit(input.value, Number(input.max || 9999));
+            input.value = String(qty);
+            applyLineQuantityUI(line, qty);
+
+            clearTimeout(qtyTimers.get(form));
+            qtyTimers.set(form, setTimeout(async () => {
+                const body = new FormData(form);
+                body.set('action', 'update');
+                body.set('quantity', String(qty));
+                try {
+                    const response = await fetch(form.action, {
+                        method: 'POST',
+                        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                        keepalive: true,
+                        body,
+                    });
+                    const data = await response.json();
+                    if (!response.ok || !data.ok) {
+                        throw new Error(data.error || 'Không thể cập nhật số lượng.');
+                    }
+                    input.dataset.confirmedQty = String(data.quantity);
+                    if (Number(input.value) !== data.quantity) {
+                        input.value = String(data.quantity);
+                        applyLineQuantityUI(line, data.quantity);
+                    }
+                    if (typeof data.cart_count === 'number') {
+                        updateCartHeaderBadge(data.cart_count);
+                    }
+                } catch (err) {
+                    const fallbackQty = Number(input.dataset.confirmedQty || 1);
+                    input.value = String(fallbackQty);
+                    applyLineQuantityUI(line, fallbackQty);
+                    showToast(err instanceof Error ? err.message : 'Không thể cập nhật số lượng.');
+                }
+            }, 250));
+        };
+
+        input.addEventListener('change', scheduleSave);
+        input.addEventListener('input', () => {
+            const raw = Math.trunc(Number(input.value));
+            if (raw >= 1 && raw <= Number(input.max || 9999)) {
+                applyLineQuantityUI(line, raw);
+            }
+        });
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            scheduleSave();
+        });
+    });
 
     function updateCartSummary(persist = true) {
         let selectedCount = 0;
@@ -403,7 +487,7 @@ if (cartPage) {
 
         if (persist) {
             clearTimeout(syncTimer);
-            syncTimer = setTimeout(syncCartSelectionToServer, 180);
+            syncCartSelectionToServer();
         }
     }
 

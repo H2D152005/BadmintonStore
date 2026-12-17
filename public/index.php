@@ -33,7 +33,8 @@ $canAdmin = false;
 $notice = '';
 $cartCount = 0;
 $isPaymentWebhook = param('page') === 'sepay-webhook';
-$isJsonApi = $isPaymentWebhook || param('page') === 'chat';
+$isJsonApi = $isPaymentWebhook || param('page') === 'chat'
+    || (($_SERVER['HTTP_X_REQUESTED_WITH'] ?? '') === 'XMLHttpRequest');
 try {
     $environment = new Environment();
     $database = new Database($environment);

@@ -19,7 +19,7 @@
                     $isSelected = $lineReady && in_array((int) $line['variant_id'], $selectedIds, true);
                     $lineAmount = Store\Models\Cart::amount($line);
                     ?>
-                    <article class="cart-line<?= !$lineReady || $isSelected ? '' : ' is-unselected' ?>" data-cart-line data-amount="<?= $lineAmount ?>">
+                    <article class="cart-line<?= !$lineReady || $isSelected ? '' : ' is-unselected' ?>" data-cart-line data-amount="<?= $lineAmount ?>" data-unit-price="<?= (int) $line['price'] ?>">
                         <label class="cart-line-check" aria-label="Chọn <?= e($line['name']) ?>">
                             <input class="form-check-input" type="checkbox" form="cart-checkout-form" name="selected[]" value="<?= e($line['variant_id']) ?>" data-cart-select <?= $isSelected ? 'checked' : '' ?> <?= $lineReady ? '' : 'disabled' ?>>
                         </label>
@@ -33,17 +33,17 @@
                         </div>
                         <div class="cart-line-actions">
                             <?php if ($line['sellable'] && $line['stock']): ?>
-                                <form class="d-flex flex-wrap gap-2 justify-content-end" method="post" action="<?= route('cart') ?>">
+                                <form class="d-flex flex-wrap gap-2 justify-content-end" method="post" action="<?= route('cart') ?>" data-cart-update-form>
                                     <?= csrfField() ?><input type="hidden" name="variant" value="<?= e($line['variant_id']) ?>">
                                     <div class="stepper" data-stepper>
                                         <button type="button" data-step="-1" aria-label="Giảm số lượng">−</button>
-                                        <input type="number" name="quantity" min="1" max="<?= min(9999, (int) $line['stock']) ?>" value="<?= e($line['quantity']) ?>" aria-label="Số lượng" required>
+                                        <input type="number" name="quantity" min="1" max="<?= min(9999, (int) $line['stock']) ?>" value="<?= e($line['quantity']) ?>" data-confirmed-qty="<?= e($line['quantity']) ?>" aria-label="Số lượng" required>
                                         <button type="button" data-step="1" aria-label="Tăng số lượng">+</button>
                                     </div>
-                                    <button type="submit" class="btn btn-outline-primary" name="action" value="update">Cập nhật</button>
+                                    <noscript><button type="submit" class="btn btn-outline-primary" name="action" value="update">Cập nhật</button></noscript>
                                 </form>
                             <?php endif; ?>
-                            <strong><?= money($lineAmount) ?></strong>
+                            <strong data-cart-line-amount><?= money($lineAmount) ?></strong>
                             <form method="post" action="<?= route('cart') ?>">
                                 <?= csrfField() ?><input type="hidden" name="variant" value="<?= e($line['variant_id']) ?>">
                                 <button type="submit" class="text-button" name="action" value="remove">Xóa</button>

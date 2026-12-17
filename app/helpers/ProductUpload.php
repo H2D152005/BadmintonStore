@@ -29,10 +29,30 @@ final class ProductUpload
             }
         }
         $path = 'uploads/products/' . bin2hex(random_bytes(16)) . '.' . $extension;
-        if (!move_uploaded_file($tmp, self::absolute($path))) {
-            throw new HttpError(503, 'Thư mục ảnh chưa ghi được.');
+        $target = self::absolute($path);
+        $directory = dirname($target);
+        if (!is_dir($directory) && !@mkdir($directory, 0755, true) && !is_dir($directory)) {
+            throw new HttpError(422, 'Máy chủ hiện không ghi được thư mục ảnh (hệ thống chỉ đọc). Hãy nhập URL ảnh (https://...) thay thế.');
+        }
+        if (!is_writable($directory) || !@move_uploaded_file($tmp, $target)) {
+            throw new HttpError(422, 'Thư mục ảnh chưa ghi được. Nếu đang chạy trên Vercel, hãy nhập URL ảnh (https://...) thay vì tải tệp trực tiếp.');
         }
         return $path;
+    }
+
+    public static function validateUrl(string $url): string
+    {
+        $url = trim($url);
+        if ($url === '' || strlen($url) > 500) {
+            throw new HttpError(422, 'Đường dẫn ảnh không được vượt quá 500 ký tự.');
+        }
+        if (preg_match('~\A(?:assets/images|uploads/products)/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:avif|webp|jpe?g|png|gif)\z~iD', $url)) {
+            return $url;
+        }
+        if (preg_match('~\Ahttps://~i', $url) && filter_var($url, FILTER_VALIDATE_URL)) {
+            return $url;
+        }
+        throw new HttpError(422, 'URL ảnh phải bắt đầu bằng https:// hoặc là đường dẫn hợp lệ trong assets/images/.');
     }
 
     public static function remove(string $path): void

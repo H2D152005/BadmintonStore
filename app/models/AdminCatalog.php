@@ -132,7 +132,15 @@ final class AdminCatalog
         if ($variant !== null) $this->sku($product,$variant);
         $alt = $input->text('alt_text',255,false);
         $sort = $input->number('sort_order',0,65535);
-        $path = ProductUpload::store($upload);
+        $imageUrl = $input->text('image_url',500,false);
+        $hasUpload = ($upload['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_NO_FILE;
+        if ($hasUpload) {
+            $path = ProductUpload::store($upload);
+        } elseif ($imageUrl !== '') {
+            $path = ProductUpload::validateUrl($imageUrl);
+        } else {
+            throw new HttpError(422, 'Chọn tệp ảnh để tải lên hoặc nhập URL ảnh (https://...).');
+        }
         try {
             $this->sql->transaction(function () use ($product,$variant,$alt,$sort,$path): void {
                 $this->sql->run('INSERT INTO product_images (product_id,variant_id,file_path,alt_text,sort_order) VALUES(?,?,?,?,?)',
@@ -140,7 +148,9 @@ final class AdminCatalog
                 $this->audit->record('upload','product_images',$this->sql->id());
             });
         } catch (\Throwable $error) {
-            ProductUpload::remove($path);
+            if ($hasUpload) {
+                ProductUpload::remove($path);
+            }
             throw $error;
         }
     }

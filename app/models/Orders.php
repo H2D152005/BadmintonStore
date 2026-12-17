@@ -32,7 +32,17 @@ final class Orders
         return [
             'order'=>$order,
             'orderAddress'=>$this->sql->one('SELECT * FROM order_shipping_addresses WHERE order_id = ?', [$id]),
-            'orderItems'=>$this->sql->all('SELECT * FROM order_items WHERE order_id = ? ORDER BY id', [$id]),
+            'orderItems'=>$this->sql->all('
+                SELECT oi.*, v.product_id, p.slug AS product_slug,
+                    r.rating AS reviewed_rating, r.title AS reviewed_title,
+                    r.body AS reviewed_body, r.status AS reviewed_status
+                FROM order_items oi
+                LEFT JOIN product_variants v ON v.id = oi.variant_id
+                LEFT JOIN products p ON p.id = v.product_id
+                LEFT JOIN reviews r ON r.product_id = p.id AND r.user_id = ?
+                WHERE oi.order_id = ?
+                ORDER BY oi.id
+            ', [$user, $id]),
             'orderHistory'=>$this->sql->all('SELECT to_status, created_at FROM order_status_history WHERE order_id = ? ORDER BY id', [$id]),
             'orderPayments'=>$this->sql->all('
                 SELECT p.method_name, pm.code AS method_code, p.status, p.amount, p.provider_reference

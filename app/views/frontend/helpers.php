@@ -70,8 +70,13 @@ function csrfField(): string
 
 function catalogPhoto(?string $path): string
 {
-    if ($path !== null && preg_match('~\A(?:assets/images|uploads/products)/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:avif|webp|jpe?g|png|gif)\z~iD', $path)) {
-        return './' . $path;
+    if ($path !== null) {
+        if (preg_match('~\Ahttps://~i', $path) && filter_var($path, FILTER_VALIDATE_URL)) {
+            return $path;
+        }
+        if (preg_match('~\A(?:assets/images|uploads/products)/(?:[a-z0-9_-]+/)*[a-z0-9_-]+\.(?:avif|webp|jpe?g|png|gif)\z~iD', $path)) {
+            return './' . $path;
+        }
     }
     return asset('images/product-placeholder.svg');
 }

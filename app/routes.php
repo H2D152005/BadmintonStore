@@ -135,14 +135,25 @@ switch ($page) {
         $number = param('number');
         if ($method === 'POST') {
             Session::verifyCsrf();
-            if (Input::raw($_POST, 'action') !== 'cancel') {
-                throw new HttpError(400, 'Thao tác không hợp lệ.');
+            $orderAction = Input::raw($_POST, 'action');
+            if ($orderAction === 'cancel') {
+                $orders->cancel($userId, $number);
+                Session::flash('Đơn hàng đã được hủy.');
+                Response::redirect('order', ['number'=>$number]);
+            } elseif ($orderAction === 'review') {
+                $access->requirePermission('reviews.create', 'order');
+                $productId = Input::integer($_POST, 'product_id');
+                $orderDetail = $orders->detail($userId, $number);
+                $inOrder = in_array($productId, array_map(static fn (array $item): int => (int) ($item['product_id'] ?? 0), $orderDetail['orderItems']), true);
+                if (!$productId || !$inOrder) {
+                    throw new HttpError(404, 'Không tìm thấy sản phẩm trong đơn hàng này.');
+                }
+                (new ReviewController(new Reviews($sql)))->createFromOrder($userId, $productId, $number);
             }
-            $orders->cancel($userId, $number);
-            Session::flash('Đơn hàng đã được hủy.');
-            Response::redirect('order', ['number'=>$number]);
+            throw new HttpError(400, 'Thao tác không hợp lệ.');
         }
         extract($orders->detail($userId, $number));
+        $canReviewOrder = $access->allows('reviews.create') && ($order['status'] ?? '') === 'completed';
         header('Cache-Control: no-store');
         $orderQr = null;
         $waitingForTransfer = false;
