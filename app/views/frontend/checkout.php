@@ -6,6 +6,7 @@
         <div class="empty-state"><?= icon('bag',38) ?><h2>Chưa có sản phẩm để thanh toán</h2><a class="btn btn-primary" href="<?= route('catalog') ?>">Chọn sản phẩm</a></div>
     <?php else: ?>
         <form class="checkout-layout" method="post" action="<?= route('checkout') ?>" data-checkout>
+            <button type="submit" name="action" value="quote" hidden>Tính tổng tiền</button>
             <?= csrfField() ?>
             <?php if ($quote): ?><input type="hidden" name="checkout_key" value="<?= e($checkoutKey) ?>"><?php endif; ?>
             <div class="surface checkout-form">
@@ -42,8 +43,50 @@
                         </option>
                     <?php endforeach; ?>
                 </select>
-                <label class="form-label" for="checkout-coupon">Mã giảm giá (tùy chọn)</label>
-                <input class="form-control mb-3" id="checkout-coupon" name="coupon" maxlength="48" value="<?= e($coupon) ?>">
+                <section class="voucher-box mb-3" aria-label="Mã giảm giá">
+                    <div class="d-flex justify-content-between align-items-center mb-2">
+                        <strong>Mã giảm giá</strong>
+                        <?php if ($offers): ?><small><?= count($offers) ?> mã phù hợp</small><?php endif; ?>
+                    </div>
+                    <?php
+                    $activeCode = $quote['discount']['code'] ?? '';
+                    $bestCode = $offers[0]['code'] ?? '';
+                    $ordered = $offers;
+                    foreach ($ordered as $idx => $item) {
+                        if ($item['code'] === $activeCode) {
+                            unset($ordered[$idx]);
+                            array_unshift($ordered, $item);
+                            break;
+                        }
+                    }
+                    $compact = count($ordered) > 2;
+                    foreach ($ordered as $idx => $offer):
+                        $chosen = $offer['code'] === $activeCode;
+                        if ($compact && $idx === 1): ?>
+                        <details class="voucher-more">
+                            <summary><span>Xem <?= count($ordered)-1 ?> mã khác</span><span>Thu gọn danh sách</span></summary>
+                            <div class="voucher-scroll" tabindex="0" aria-label="Các mã khác">
+                        <?php endif; ?>
+                        <button class="voucher-pick" type="submit" name="action"
+                                value="pick:<?= e($chosen ? '' : $offer['code']) ?>" aria-pressed="<?= $chosen?'true':'false' ?>">
+                            <span>
+                                <b><?= e($offer['code']) ?></b>
+                                <?php if ($chosen): ?><small>Đã áp dụng</small>
+                                <?php elseif (count($offers)>1 && $offer['code']===$bestCode): ?><small>Giảm nhiều nhất</small><?php endif; ?>
+                                <span class="d-block"><?= $offer['target']==='shipping'?'Giảm phí giao':'Giảm tiền hàng' ?> · <?= money($offer['amount']) ?></span>
+                            </span>
+                            <strong><?= $chosen?'Bỏ mã':'Áp dụng' ?></strong>
+                        </button>
+                    <?php endforeach; ?>
+                    <?php if ($compact): ?></div></details><?php endif; ?>
+                    <details class="voucher-manual" <?= !$offers || ($coupon !== '' && !$activeCode) ? 'open' : '' ?>>
+                        <summary>Nhập mã giảm giá</summary>
+                        <div class="d-flex gap-2">
+                            <input aria-label="Mã giảm giá" placeholder="Nhập mã" class="form-control" id="checkout-coupon" name="coupon" maxlength="48" value="<?= e($coupon) ?>">
+                            <button class="btn btn-outline-primary text-nowrap" type="submit" name="action" value="quote">Áp dụng</button>
+                        </div>
+                    </details>
+                </section>
                 <label class="form-label" for="checkout-note">Ghi chú (tùy chọn)</label>
                 <input class="form-control" id="checkout-note" name="note" maxlength="500" value="<?= e($note) ?>">
                 <fieldset class="payment-options">

@@ -74,3 +74,22 @@
   .header-main .search-form {transition:box-shadow .24s var(--fx-ease),background-color .24s ease}
   .header-main .search-form:focus-within {background-color:var(--face-light);box-shadow:var(--soft-inset),0 0 0 3px #1c624e29}
 }
+
+/* Checkout coupons */
+.voucher-box { min-width:0; }
+.voucher-box summary { font-size:.9rem; font-weight:600; padding:.45rem 0; cursor:pointer; }
+.voucher-scroll { max-height:min(17rem,42vh); overflow:auto; overscroll-behavior:contain; padding:3px; }
+.voucher-box .voucher-pick {
+  display:flex; align-items:center; justify-content:space-between; gap:.6rem;
+  width:100%; padding:.75rem .9rem; margin:0 0 .4rem; text-align:left;
+  color:inherit; font:inherit; font-size:.9rem; background:rgba(69,165,122,.07);
+  border:1px dashed #659883; border-radius:14px; cursor:pointer; white-space:normal;
+}
+.voucher-pick>span { min-width:0; overflow-wrap:anywhere; }
+.voucher-pick b { font-size:1rem; letter-spacing:.03em; }
+.voucher-pick small { display:inline-block; padding:.12rem .45rem; background:#daf694; color:#133c30; border-radius:6px; font-weight:600; }
+.voucher-pick strong { flex:none; padding:.5rem .8rem; border-radius:10px; color:white; background:#175942; }
+.voucher-box .voucher-pick:is(:hover,:focus-visible,[aria-pressed=true]) { background:rgba(69,165,122,.15); border:1px solid #298565; }
+.voucher-manual input { min-width:0; }
+.voucher-more[open] summary span:first-child,
+.voucher-more:not([open]) summary span:last-child { display:none; }

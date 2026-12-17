@@ -45,6 +45,11 @@
   workspace.addEventListener('viewchange', async ({detail})=>{
     const url=groups[detail.view].find(row=>row[0]===detail.subview)[2];
     request?.abort();
+    // The Campaign dashboard uses its own full-page layout.
+    if (new URL(url, location.href).searchParams.get('section') === 'dashboard') {
+      location.assign(url);
+      return;
+    }
     GlassMotion.finish();
     const controller=request=new AbortController();
     try {

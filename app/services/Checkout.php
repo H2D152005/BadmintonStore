@@ -103,6 +103,11 @@ final class Checkout
         });
     }
 
+    public function suggestions(array $lines, int $subtotal, int $fee, int $user): array
+    {
+        return $this->promotions->suggestions($lines, $subtotal, $fee, $user);
+    }
+
     public function options(array $address, int $subtotal): array
     {
         return $this->shipping->options($address, $subtotal);

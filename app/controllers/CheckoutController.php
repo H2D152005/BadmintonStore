@@ -52,6 +52,11 @@ final class CheckoutController
         if ($method === 'POST') {
             Session::verifyCsrf();
             $action = Input::raw($_POST, 'action');
+            // A quick pick can only request a new quote, never place an order.
+            if (str_starts_with($action, 'pick:')) {
+                $_POST['coupon'] = substr($action, 5);
+                $action = 'quote';
+            }
             if (!in_array($action, ['quote','place','simulate'], true)) {
                 throw new HttpError(400, 'Thao tác thanh toán không hợp lệ.');
             }
@@ -117,9 +122,13 @@ final class CheckoutController
             }
         }
 
+        $options = $resolved ? $this->checkout->options($resolved, $subtotal) : [];
+        $delivery = $shippingId ? ($options[$shippingId] ?? null) : reset($options);
+        $fee = (int) ($quote['fee'] ?? $delivery['fee'] ?? 0);
         return [
+            'offers'=>$this->checkout->suggestions($lines, $subtotal, $fee, $id),
             'checkoutAddresses'=>$addresses, 'checkoutAddressId'=>$selected, 'checkoutEntry'=>$entry,
-            'shippingOptions'=>$resolved ? $this->checkout->options($resolved, $subtotal) : [],
+            'shippingOptions'=>$options,
             'shippingId'=>$shippingId, 'paymentOptions'=>$paymentOptions, 'paymentCode'=>$paymentCode,
             'coupon'=>$coupon, 'note'=>$note, 'checkoutError'=>$error,
             'checkoutKey'=>$key, 'quote'=>$quote, 'cartLines'=>$lines, 'subtotal'=>$subtotal,

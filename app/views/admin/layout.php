@@ -1,4 +1,10 @@
 <?php
+if ($adminView === 'dashboard') {
+    unset($_SESSION['soft_enter']);
+    require __DIR__ . '/campaign-layout.php';
+    return;
+}
+
 require __DIR__ . '/helpers.php';
 $groups = [];
 $mapping = [
