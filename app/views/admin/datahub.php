@@ -65,6 +65,47 @@
 <div class="hub-scroll"><table><thead><tr><th>Mã phiếu</th><th>Thời gian</th><th>Sheet / Loại</th><th>Số dòng</th></tr></thead>
 <tbody><?php foreach($hubHistory as $r): ?><tr><td><?= e($r['ref']) ?></td><td><?= e(storeDate($r['created_at'])) ?></td><td><?= e($r['sheets']) ?></td><td><?= (int)$r['row_count'] ?></td></tr><?php endforeach; ?></tbody></table></div>
 <?php endif; ?></section>
+<?php if ($hubCanCatalog): ?>
+<section class="admin-panel mt-3" data-bulk-color-images data-endpoint="<?= adminUrl('datahub') ?>" data-csrf="<?= e(Store\Helpers\Session::csrf()) ?>">
+    <div class="hub-top">
+        <h2>Nhập ảnh hàng loạt theo màu sắc</h2>
+        <button type="button" data-bi-template>↓ Tải Excel mẫu theo màu</button>
+    </div>
+    <p>Hỗ trợ 3 cách: (1) Chỉ Excel <code>AnhTheoMau</code> chứa URL HTTPS, (2) Excel + file ZIP ảnh, hoặc (3) Chỉ file ZIP đặt tên dạng <code>{slug}_{mau-khong-dau}.png</code>.</p>
+    <div class="hub-drop" data-bi-drop>
+        <strong data-bi-files-label>Kéo thả file AnhTheoMau.xlsx và/hoặc file .zip vào đây</strong>
+        <small>Hỗ trợ PNG, JPG, JPEG, WebP · Tối đa 4 MB/ảnh</small>
+        <input hidden type="file" accept=".xlsx" data-bi-excel-input>
+        <input hidden type="file" accept=".zip" data-bi-zip-input>
+        <div class="d-flex flex-wrap justify-content-center gap-2 mt-2">
+            <button type="button" data-bi-choose-excel>Chọn file Excel</button>
+            <button type="button" data-bi-choose-zip>Chọn file ZIP</button>
+        </div>
+    </div>
+    <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+        <label class="m-0">Khi màu đã có ảnh
+            <select class="form-select mt-1" data-bi-dup-mode>
+                <option value="skip">Bỏ qua ảnh đã tồn tại</option>
+                <option value="replace">Cập nhật (ghi đè) ảnh cũ</option>
+            </select>
+        </label>
+        <button type="button" class="solid" data-bi-preview>Xem trước</button>
+    </div>
+    <div class="alert mb-3" data-bi-status hidden role="status"></div>
+    <p class="small fw-semibold mb-2" data-bi-stats hidden></p>
+    <div data-bi-progress hidden class="mb-3">
+        <div class="progress" style="height:10px"><div class="progress-bar bg-success" data-bi-progress-bar style="width:0%"></div></div>
+        <small data-bi-progress-text></small>
+    </div>
+    <div data-bi-review hidden>
+        <div class="hub-top mb-2"><strong>Danh sách xem trước</strong><button type="button" data-bi-errors hidden>Tải danh sách lỗi</button></div>
+        <div class="hub-scroll"><table><thead><tr><th>Ảnh</th><th>Sản phẩm</th><th>Slug</th><th>Màu sắc</th><th>Tên file</th><th>SKU áp dụng</th><th>Trạng thái</th></tr></thead><tbody></tbody></table></div>
+        <div class="d-flex justify-content-end mt-3"><button type="button" class="solid" data-bi-commit disabled>Xác nhận nhập ảnh</button></div>
+    </div>
+</section>
+<?php endif; ?>
 </div>
 <script defer src="<?= e(asset('vendor/exceljs.min.js')) ?>"></script>
+<script defer src="<?= e(asset('vendor/jszip.min.js')) ?>"></script>
 <script defer src="<?= e(asset('js/datahub.js')) ?>"></script>
+<script defer src="<?= e(asset('js/bulk-images.js')) ?>"></script>

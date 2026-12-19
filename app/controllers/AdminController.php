@@ -67,7 +67,7 @@ final class AdminController
         if (!isset($nav[$section])) throw new HttpError(403,'Tài khoản không có quyền mở mục này.');
         $data=['section'=>$section,'adminNav'=>$nav,'adminTitle'=>$nav[$section],'adminView'=>$section];
         if ($section==='datahub') {
-            $hub=new \Store\Models\DataHub($this->sql,(int)$this->access->user['id'],$this->access->allows(...));
+            $hub=new \Store\Models\DataHub($this->sql,(int)$this->access->user['id'],$this->access->allows(...),$this->cloudinary);
             if ($method==='POST') {
                 Session::verifyCsrf();
                 $hub->handle($_POST);

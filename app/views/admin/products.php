@@ -156,6 +156,48 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
                 <button class="btn btn-primary" type="submit" data-admin-upload-submit>Thêm ảnh</button>
             </form>
         </div>
+        <details class="mt-4 border-top pt-3" data-bulk-color-images data-endpoint="<?= adminUrl('datahub') ?>" data-csrf="<?= e(Store\Helpers\Session::csrf()) ?>" data-only-slug="<?= e($record['slug'] ?? '') ?>" data-product-id="<?= (int) $id ?>">
+            <summary class="fw-semibold" style="cursor:pointer">+ Nhập ảnh hàng loạt theo màu sắc (Excel / ZIP)</summary>
+            <div class="mt-3">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                    <span class="small text-secondary">Chỉ nhận ảnh thuộc sản phẩm <strong><?= e($record['slug'] ?? '') ?></strong>.</span>
+                    <button type="button" class="btn btn-outline-primary btn-sm" data-bi-template>↓ Tải Excel mẫu theo màu</button>
+                </div>
+                <div class="border rounded-3 p-3 text-center bg-light mb-3" data-bi-drop>
+                    <strong class="d-block mb-1" data-bi-files-label>Kéo thả file AnhTheoMau.xlsx và/hoặc file .zip vào đây</strong>
+                    <small class="text-secondary d-block mb-2">PNG, JPG, WebP · Tối đa 4 MB/ảnh</small>
+                    <input hidden type="file" accept=".xlsx" data-bi-excel-input>
+                    <input hidden type="file" accept=".zip" data-bi-zip-input>
+                    <div class="d-flex flex-wrap justify-content-center gap-2">
+                        <button type="button" class="btn btn-outline-primary btn-sm" data-bi-choose-excel>Chọn file Excel</button>
+                        <button type="button" class="btn btn-outline-primary btn-sm" data-bi-choose-zip>Chọn file ZIP</button>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap align-items-end justify-content-between gap-2 mb-3">
+                    <label class="admin-field m-0"><span>Khi màu đã có ảnh</span>
+                        <select class="form-select" data-bi-dup-mode>
+                            <option value="skip">Bỏ qua ảnh đã tồn tại</option>
+                            <option value="replace">Cập nhật (ghi đè) ảnh cũ</option>
+                        </select>
+                    </label>
+                    <button type="button" class="btn btn-outline-primary" data-bi-preview>Xem trước</button>
+                </div>
+                <div class="alert mb-3" data-bi-status hidden role="status"></div>
+                <p class="small fw-semibold mb-2" data-bi-stats hidden></p>
+                <div data-bi-progress hidden class="mb-3">
+                    <div class="progress" style="height:10px"><div class="progress-bar bg-success" data-bi-progress-bar style="width:0%"></div></div>
+                    <small data-bi-progress-text></small>
+                </div>
+                <div data-bi-review hidden>
+                    <div class="d-flex justify-content-between align-items-center mb-2"><strong>Danh sách xem trước</strong><button type="button" class="btn btn-outline-danger btn-sm" data-bi-errors hidden>Tải danh sách lỗi</button></div>
+                    <div class="table-responsive"><table class="table admin-table"><thead><tr><th>Ảnh</th><th>Sản phẩm</th><th>Slug</th><th>Màu sắc</th><th>Tên file</th><th>SKU áp dụng</th><th>Trạng thái</th></tr></thead><tbody></tbody></table></div>
+                    <div class="d-flex justify-content-end mt-2"><button type="button" class="btn btn-primary" data-bi-commit disabled>Xác nhận nhập ảnh</button></div>
+                </div>
+            </div>
+        </details>
+        <script defer src="<?= e(asset('vendor/exceljs.min.js')) ?>"></script>
+        <script defer src="<?= e(asset('vendor/jszip.min.js')) ?>"></script>
+        <script defer src="<?= e(asset('js/bulk-images.js')) ?>"></script>
     </section>
 <?php endif; ?>
 <?php adminModalEnd(); ?>

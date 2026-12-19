@@ -96,6 +96,12 @@ document.querySelectorAll('[data-gallery-scroll]').forEach(button => {
     });
 });
 
+document.querySelector('[data-gallery-overview]')?.addEventListener('click', () => {
+    const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
+    const overview = thumbs.find(btn => btn.dataset.variantId === '0' && !(btn.dataset.colorName || '').trim()) || thumbs[0];
+    activateGalleryButton(overview);
+});
+
 const purchaseForm = document.querySelector('[data-purchase]');
 function pickGalleryForVariant(variantId, colorName) {
     const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
@@ -231,11 +237,11 @@ if (purchaseForm && purchaseForm.dataset.variantMatrix) {
     sizeBtns.forEach(btn => {
         btn.addEventListener('click', () => {
             selectedSize = btn.dataset.sizeOption || '';
-            renderMatrix(true);
+            renderMatrix(false);
         });
     });
 
-    renderMatrix(true);
+    renderMatrix(false);
 }
 
 const checkout = document.querySelector('[data-checkout]');

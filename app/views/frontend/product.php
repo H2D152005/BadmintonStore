@@ -35,6 +35,9 @@ $maxPrice = (int) max(array_column($product['variants'], 'price'));
                 </div>
             <?php endif; ?>
             <div class="gallery-options flex-wrap" role="group" aria-label="Góc xem sản phẩm">
+                <?php if (count($product['images']) > 1): ?>
+                    <button type="button" data-gallery-overview class="filter-pill">Xem ảnh tổng hợp</button>
+                <?php endif; ?>
                 <button type="button" data-gallery-view="whole" class="filter-pill" aria-pressed="true">Toàn cảnh</button>
                 <button type="button" data-gallery-view="close" class="filter-pill" aria-pressed="false">Phóng to</button>
             </div>

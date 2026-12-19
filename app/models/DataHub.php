@@ -2,7 +2,8 @@
 declare(strict_types=1);
 namespace Store\Models;
 
-use Store\Helpers\{HttpError,Response,AdminInput};
+use Store\Helpers\{HttpError,Response,AdminInput,ProductUpload};
+use Store\Services\CloudinaryService;
 use PDOException;
 
 final class DataHub
@@ -32,10 +33,12 @@ final class DataHub
     private array $seen=[];
     private array $meta=[];
     private bool $canQuickStock=false;
+    private bool $canCatalog=false;
 
-    public function __construct(private Sql $sql,private int $actor, callable $allows)
+    public function __construct(private Sql $sql,private int $actor, callable $allows, private ?CloudinaryService $cloudinary=null)
     {
         $this->canQuickStock=(bool)$allows('inventory.manage');
+        $this->canCatalog=(bool)$allows('catalog.manage');
         foreach(self::SHEETS as $name=>[$right,$label,$fields,$help]){
             $admin=$name==='KhachHang' && $allows('users.roles.manage') && $sql->one("SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.code='administrator'",[$actor]);
             if(!$allows(self::RIGHTS[$right]) && !$admin) continue;
@@ -66,6 +69,7 @@ final class DataHub
             'hubHistory'=>$history,
             'hubWarehouses'=>$warehouses,
             'hubCanQuickStock'=>$this->canQuickStock,
+            'hubCanCatalog'=>$this->canCatalog,
             'hubHasImportsTable'=>$this->hasImportsTable(),
         ];
     }
@@ -86,8 +90,21 @@ final class DataHub
                 if(!$this->canQuickStock)$this->fail('Bạn không có quyền nhập kho.');
                 Response::json(['rows'=>$this->quickTemplate((int)($post['warehouse_id']??0))]);
             }
+            if($task==='color-image-template'){
+                if(!$this->canCatalog)$this->fail('Bạn không có quyền quản lý ảnh sản phẩm.');
+                Response::json(['rows'=>$this->colorImageTemplate((int)($post['product_id']??0))]);
+            }
+            if($task==='color-image-commit'){
+                if(!$this->canCatalog)$this->fail('Bạn không có quyền quản lý ảnh sản phẩm.');
+                Response::json($this->commitColorImage($post,$_FILES['image']??[]));
+            }
             $data=json_decode((string)($post['payload']??''),true,10,JSON_THROW_ON_ERROR);
             if(!is_array($data)||!$data)$this->fail('Chưa có dữ liệu.');
+            if($task==='color-image-preview'){
+                if(!$this->canCatalog)$this->fail('Bạn không có quyền quản lý ảnh sản phẩm.');
+                $onlySlug=trim((string)($post['only_slug']??''));
+                Response::json($this->previewColorImages($data,$onlySlug));
+            }
             if($task==='export'){
                 $result=[];
                 foreach(array_unique($data) as $name){
@@ -131,6 +148,241 @@ final class DataHub
             ORDER BY p.name, v.sort_order, v.sku
             LIMIT 20000
         ",[$wid])->fetchAll(\PDO::FETCH_NUM);
+    }
+
+    public function colorImageTemplate(int $productId=0):array
+    {
+        $hasColor=isset($this->columns['product_variants'][$this->color]);
+        if(!$hasColor)$this->fail('Cơ sở dữ liệu chưa có cột màu sắc. Hãy chạy migration 004_variant_color_size.sql trước.');
+        $where=$productId>0 ? 'WHERE p.id=? AND ' : 'WHERE ';
+        $params=$productId>0 ? [$productId] : [];
+        $rows=$this->sql->all("
+            SELECT p.slug, p.name, v.{$this->color} AS color_name
+            FROM product_variants v
+            JOIN products p ON p.id=v.product_id
+            {$where}v.{$this->color} IS NOT NULL AND v.{$this->color}<>''
+            GROUP BY p.id, p.slug, p.name, v.{$this->color}
+            ORDER BY p.slug, v.{$this->color}
+            LIMIT 5000
+        ",$params);
+        $out=[];
+        $orders=[];
+        foreach($rows as $r){
+            $slug=$r['slug'];
+            $orders[$slug]=($orders[$slug]??0)+1;
+            $colorSlug=self::normalizeColorKey($r['color_name']);
+            $out[]=[$slug,$r['color_name'],$slug.'_'.$colorSlug.'.png',$orders[$slug],$r['name'].' '.$r['color_name']];
+        }
+        return $out;
+    }
+
+    public function previewColorImages(array $rows,string $onlySlug=''):array
+    {
+        $hasColor=isset($this->columns['product_variants'][$this->color]) && isset($this->columns['product_images']['color_name']);
+        if(!$hasColor)$this->fail('Cơ sở dữ liệu chưa có cột màu sắc. Hãy chạy migration 004_variant_color_size.sql trước.');
+        if(!$rows || count($rows)>500)$this->fail('Mỗi lần nhập tối đa 500 ảnh.');
+
+        $plan=[];
+        $counts=['valid'=>0,'duplicate'=>0,'missing'=>0,'error'=>0];
+        $seen=[];
+        $productCache=[];
+
+        foreach($rows as $idx=>$row){
+            if(!is_array($row))continue;
+            $slug=trim((string)($row['slug']??''));
+            $colorInput=trim((string)($row['color_name']??''));
+            $filename=trim((string)($row['filename']??''));
+            $sort=max(0,min(65535,(int)($row['sort_order']??0)));
+            $alt=trim((string)($row['alt_text']??''));
+            $hasFile=!empty($row['has_file']);
+            $isUrl=!empty($row['is_url']);
+
+            $error='';
+            $isDuplicate=false;
+            $isMissing=false;
+            $productId=0;
+            $productName='—';
+            $matchedColor=$colorInput;
+            $skuCount=0;
+
+            if($slug===''){
+                $error='Thiếu slug sản phẩm.';
+            }elseif($onlySlug!=='' && $slug!==$onlySlug){
+                $error="Chỉ được nhập ảnh cho sản phẩm $onlySlug.";
+            }else{
+                if(!array_key_exists($slug,$productCache)){
+                    $p=$this->sql->one('SELECT id,name FROM products WHERE slug=?',[$slug]);
+                    if($p){
+                        $variants=$this->sql->all("SELECT {$this->color} AS color_name, COUNT(*) AS cnt FROM product_variants WHERE product_id=? AND {$this->color} IS NOT NULL AND {$this->color}<>'' GROUP BY {$this->color}",[(int)$p['id']]);
+                        $colorMap=[];
+                        foreach($variants as $v){
+                            $k=self::normalizeColorKey($v['color_name']);
+                            $colorMap[$k][]=['name'=>$v['color_name'],'count'=>(int)$v['cnt']];
+                        }
+                        $existingImgs=$this->sql->all("SELECT color_name FROM product_images WHERE product_id=? AND color_name IS NOT NULL AND color_name<>''",[(int)$p['id']]);
+                        $existingMap=[];
+                        foreach($existingImgs as $ei){
+                            $existingMap[self::normalizeColorKey($ei['color_name'])]=true;
+                        }
+                        $productCache[$slug]=['id'=>(int)$p['id'],'name'=>$p['name'],'colors'=>$colorMap,'existing'=>$existingMap];
+                    }else{
+                        $productCache[$slug]=null;
+                    }
+                }
+                $cached=$productCache[$slug];
+                if(!$cached){
+                    $error="Không tìm thấy sản phẩm có slug $slug.";
+                }else{
+                    $productId=$cached['id'];
+                    $productName=$cached['name'];
+                    $cKey=self::normalizeColorKey($colorInput);
+                    if($cKey===''){
+                        $error='Thiếu tên màu sắc.';
+                    }elseif(!isset($cached['colors'][$cKey])){
+                        $error="Sản phẩm không có màu “{$colorInput}”.";
+                    }elseif(count($cached['colors'][$cKey])>1){
+                        $error="Có nhiều màu khớp “{$colorInput}”, hãy ghi rõ hơn.";
+                    }else{
+                        $matched=$cached['colors'][$cKey][0];
+                        $matchedColor=$matched['name'];
+                        $skuCount=$matched['count'];
+                        $dupKey=$slug.'|'.$cKey;
+                        if(isset($seen[$dupKey])){
+                            $error="Trùng màu {$matchedColor} của sản phẩm $slug trong danh sách.";
+                        }else{
+                            $seen[$dupKey]=true;
+                            if(isset($cached['existing'][$cKey])){
+                                $isDuplicate=true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            if($error==='' && !$hasFile && !$isUrl){
+                $isMissing=true;
+                $error=$filename!=='' ? "Không tìm thấy tệp ảnh “{$filename}” trong ZIP." : 'Thiếu tệp ảnh hoặc URL HTTPS.';
+            }
+
+            if($error!==''){
+                if($isMissing)$counts['missing']++;
+                else $counts['error']++;
+            }elseif($isDuplicate){
+                $counts['duplicate']++;
+            }else{
+                $counts['valid']++;
+            }
+
+            $plan[]=[
+                'index'=>(int)$idx,
+                'product_id'=>$productId,
+                'product_name'=>$productName,
+                'slug'=>$slug,
+                'color_name'=>$matchedColor,
+                'filename'=>$filename,
+                'sort_order'=>$sort,
+                'alt_text'=>$alt,
+                'sku_count'=>$skuCount,
+                'is_duplicate'=>$isDuplicate,
+                'is_missing'=>$isMissing,
+                'error'=>$error,
+                'status'=>$error!=='' ? $error : ($isDuplicate ? 'Đã có ảnh (sẽ bỏ qua hoặc cập nhật)' : 'Hợp lệ'),
+            ];
+        }
+
+        return ['plan'=>$plan,'counts'=>$counts];
+    }
+
+    public function commitColorImage(array $post,array $upload):array
+    {
+        if(!isset($this->columns['product_images']['color_name']))$this->fail('Thiếu cột product_images.color_name.');
+        $productId=(int)($post['product_id']??0);
+        $colorName=trim((string)($post['color_name']??''));
+        $sort=max(0,min(65535,(int)($post['sort_order']??0)));
+        $alt=mb_substr(trim((string)($post['alt_text']??'')),0,255);
+        $dupMode=($post['duplicate_mode']??'skip')==='replace' ? 'replace' : 'skip';
+        $imageUrl=trim((string)($post['image_url']??''));
+
+        if($productId<1 || $colorName==='')$this->fail('Thiếu thông tin sản phẩm hoặc màu sắc.');
+        $p=$this->sql->one('SELECT id,slug FROM products WHERE id=?',[$productId]);
+        if(!$p)$this->fail('Không tìm thấy sản phẩm.');
+
+        $existing=$this->sql->all('SELECT id,file_path,cloudinary_public_id,storage_provider FROM product_images WHERE product_id=? AND color_name=?',[$productId,$colorName]);
+        if($existing && $dupMode==='skip'){
+            return ['ok'=>true,'status'=>'skipped'];
+        }
+
+        $hasUpload=($upload['error']??UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_NO_FILE;
+        if($hasUpload){
+            $stored=ProductUpload::store($upload,$this->cloudinary);
+        }elseif($imageUrl!==''){
+            $validatedUrl=ProductUpload::validateUrl($imageUrl);
+            $stored=[
+                'file_path'=>$validatedUrl,
+                'cloudinary_public_id'=>null,
+                'storage_provider'=>str_starts_with(strtolower($validatedUrl),'https://')?'external':'local',
+            ];
+        }else{
+            $this->fail('Thiếu tệp ảnh hoặc URL HTTPS.');
+        }
+
+        $hasCloudCols=isset($this->columns['product_images']['cloudinary_public_id']);
+        try{
+            $this->sql->transaction(function() use ($productId,$colorName,$sort,$alt,$stored,$existing,$dupMode,$hasCloudCols):void{
+                if($existing && $dupMode==='replace'){
+                    foreach($existing as $old){
+                        $this->sql->run('DELETE FROM product_images WHERE id=?',[(int)$old['id']]);
+                    }
+                }
+                if($hasCloudCols){
+                    $this->sql->run(
+                        'INSERT INTO product_images(product_id,variant_id,color_name,file_path,cloudinary_public_id,storage_provider,alt_text,sort_order) VALUES(?,NULL,?,?,?,?,?,?)',
+                        [$productId,$colorName,$stored['file_path'],$stored['cloudinary_public_id'],$stored['storage_provider'],$alt!==''?$alt:null,$sort]
+                    );
+                }else{
+                    $this->sql->run(
+                        'INSERT INTO product_images(product_id,variant_id,color_name,file_path,alt_text,sort_order) VALUES(?,NULL,?,?,?,?)',
+                        [$productId,$colorName,$stored['file_path'],$alt!==''?$alt:null,$sort]
+                    );
+                }
+                (new AdminAudit($this->sql,$this->actor))->record('bulk-color-image','product_images',$this->sql->id());
+            });
+        }catch(\Throwable $e){
+            if($stored['storage_provider']==='cloudinary' && !empty($stored['cloudinary_public_id'])){
+                $this->cloudinary?->destroy($stored['cloudinary_public_id']);
+            }elseif($hasUpload && $stored['storage_provider']==='local'){
+                ProductUpload::remove($stored['file_path']);
+            }
+            throw $e;
+        }
+
+        if($existing && $dupMode==='replace'){
+            foreach($existing as $old){
+                $pub=(string)($old['cloudinary_public_id']??'');
+                $path=(string)($old['file_path']??'');
+                if($pub!=='' && !$this->sql->one('SELECT id FROM product_images WHERE cloudinary_public_id=? LIMIT 1',[$pub])){
+                    $this->cloudinary?->destroy($pub);
+                }elseif(($old['storage_provider']??'')==='local' && $path!=='' && !$this->sql->one('SELECT id FROM product_images WHERE file_path=? LIMIT 1',[$path])){
+                    ProductUpload::remove($path);
+                }
+            }
+        }
+
+        return ['ok'=>true,'status'=>$existing?'replaced':'created','file_path'=>$stored['file_path']];
+    }
+
+    private static function normalizeColorKey(string $value):string
+    {
+        $map=[
+            'à'=>'a','á'=>'a','ạ'=>'a','ả'=>'a','ã'=>'a','â'=>'a','ầ'=>'a','ấ'=>'a','ậ'=>'a','ẩ'=>'a','ẫ'=>'a','ă'=>'a','ằ'=>'a','ắ'=>'a','ặ'=>'a','ẳ'=>'a','ẵ'=>'a',
+            'è'=>'e','é'=>'e','ẹ'=>'e','ẻ'=>'e','ẽ'=>'e','ê'=>'e','ề'=>'e','ế'=>'e','ệ'=>'e','ể'=>'e','ễ'=>'e',
+            'ì'=>'i','í'=>'i','ị'=>'i','ỉ'=>'i','ĩ'=>'i',
+            'ò'=>'o','ó'=>'o','ọ'=>'o','ỏ'=>'o','õ'=>'o','ô'=>'o','ồ'=>'o','ố'=>'o','ộ'=>'o','ổ'=>'o','ỗ'=>'o','ơ'=>'o','ờ'=>'o','ớ'=>'o','ợ'=>'o','ở'=>'o','ỡ'=>'o',
+            'ù'=>'u','ú'=>'u','ụ'=>'u','ủ'=>'u','ũ'=>'u','ư'=>'u','ừ'=>'u','ứ'=>'u','ự'=>'u','ử'=>'u','ữ'=>'u',
+            'ỳ'=>'y','ý'=>'y','ỵ'=>'y','ỷ'=>'y','ỹ'=>'y','đ'=>'d',
+        ];
+        $lower=strtr(mb_strtolower(trim($value)),$map);
+        return trim((string)preg_replace('/[^a-z0-9]+/','-',$lower),'-');
     }
 
     public function applyQuickStock(array $rows,int $warehouseId,string $ref,string $fileHash,bool $commit):array
