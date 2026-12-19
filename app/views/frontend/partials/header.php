@@ -29,6 +29,7 @@
                 <a class="<?= param('cat') === $key ? 'nav-active' : '' ?>" href="<?= e(route('catalog', ['cat'=>$key])) ?>"><?= e($name) ?></a>
             <?php endforeach; ?>
             <a class="<?= $page === 'news' ? 'nav-active' : '' ?>" href="<?= route('news') ?>">Tin tức</a>
+            <a class="<?= $page === 'about' ? 'nav-active' : '' ?>" href="<?= route('about') ?>">Giới thiệu</a>
             <a class="deals-link" href="<?= e(route('catalog', ['sale'=>1])) ?>">Ưu đãi <?= icon('right', 16) ?></a>
             <div id="mega-menu" class="mega-menu" hidden>
                 <div><h2>Danh mục</h2><?php foreach ($categories as $key => [$name]): ?><a href="<?= e(route('catalog',['cat'=>$key])) ?>"><?= e($name) ?></a><?php endforeach; ?></div>
@@ -47,6 +48,7 @@
             <a href="<?= e(route('catalog',['cat'=>$key])) ?>"><?= e($name) ?> <?= icon('right',16) ?></a>
         <?php endforeach; ?>
         <a href="<?= route('news') ?>">Tin tức</a>
+        <a href="<?= route('about') ?>">Giới thiệu</a>
         <a href="<?= route('account') ?>">Tài khoản</a><a href="<?= route('contact') ?>">Liên hệ</a>
     </nav>
 </div>
