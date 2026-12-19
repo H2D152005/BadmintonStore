@@ -31,9 +31,11 @@ final class DataHub
     private string $color, $hex;
     private array $seen=[];
     private array $meta=[];
+    private bool $canQuickStock=false;
 
     public function __construct(private Sql $sql,private int $actor, callable $allows)
     {
+        $this->canQuickStock=(bool)$allows('inventory.manage');
         foreach(self::SHEETS as $name=>[$right,$label,$fields,$help]){
             $admin=$name==='KhachHang' && $allows('users.roles.manage') && $sql->one("SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.code='administrator'",[$actor]);
             if(!$allows(self::RIGHTS[$right]) && !$admin) continue;
@@ -46,10 +48,26 @@ final class DataHub
         $this->hex=$this->color==='color_name'?'color_hex':'swatch_hex';
     }
 
+    private function hasImportsTable():bool
+    {
+        return (bool)$this->sql->one("SELECT 1 AS ok FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='data_imports' LIMIT 1");
+    }
+
     public function page():array
     {
-        return ['hubSheets'=>$this->meta,'hubHistory'=>$this->sql->all(
-            'SELECT ref,sheets,row_count,created_at FROM data_imports WHERE actor=? ORDER BY id DESC LIMIT 20',[$this->actor])];
+        $warehouses=$this->canQuickStock
+            ? $this->sql->all('SELECT id,code,name FROM warehouses WHERE is_active=1 ORDER BY id')
+            : [];
+        $history=$this->hasImportsTable()
+            ? $this->sql->all('SELECT ref,sheets,row_count,created_at FROM data_imports WHERE actor=? ORDER BY id DESC LIMIT 20',[$this->actor])
+            : [];
+        return [
+            'hubSheets'=>$this->meta,
+            'hubHistory'=>$history,
+            'hubWarehouses'=>$warehouses,
+            'hubCanQuickStock'=>$this->canQuickStock,
+            'hubHasImportsTable'=>$this->hasImportsTable(),
+        ];
     }
 
     private function fail(string $message):never {throw new HttpError(422,$message);}
@@ -64,6 +82,10 @@ final class DataHub
     {
         try{
             $task=$post['task']??'';
+            if($task==='quick-template'){
+                if(!$this->canQuickStock)$this->fail('Bạn không có quyền nhập kho.');
+                Response::json(['rows'=>$this->quickTemplate((int)($post['warehouse_id']??0))]);
+            }
             $data=json_decode((string)($post['payload']??''),true,10,JSON_THROW_ON_ERROR);
             if(!is_array($data)||!$data)$this->fail('Chưa có dữ liệu.');
             if($task==='export'){
@@ -74,6 +96,14 @@ final class DataHub
                 }
                 Response::json(['sheets'=>$result]);
             }
+            if(in_array($task,['quick-preview','quick-commit'],true)){
+                if(!$this->canQuickStock)$this->fail('Bạn không có quyền nhập kho.');
+                $warehouseId=(int)($post['warehouse_id']??0);
+                $ref=strtoupper(trim((string)($post['ref']??'')));
+                $fileHash=strtolower(trim((string)($post['file_hash']??'')));
+                $out=$this->applyQuickStock($data,$warehouseId,$ref,$fileHash,$task==='quick-commit');
+                Response::json($out);
+            }
             if(!in_array($task,['preview','commit'],true))$this->fail('Thao tác không hợp lệ.');
             $ref=strtoupper(trim((string)($post['ref']??'')));
             if(!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,47}$/D',$ref))$this->fail('Mã phiếu cần 1–48 ký tự không dấu.');
@@ -83,6 +113,204 @@ final class DataHub
         catch(\Throwable $e){
             error_log('DataHub '.get_class($e).' '.$e->getCode().' line '.$e->getLine());
             Response::json(['error'=>'Lỗi xử lý. Kiểm tra cấu trúc bảng, dữ liệu và lịch sử phiếu.'],409);
+        }
+    }
+
+    public function quickTemplate(int $warehouseId=0):array
+    {
+        $warehouses=$this->sql->all('SELECT id FROM warehouses WHERE is_active=1 ORDER BY id');
+        if(!$warehouses)$this->fail('Chưa có kho nào đang hoạt động.');
+        $wid=$warehouseId ?: (int)$warehouses[0]['id'];
+        $colorCol=isset($this->columns['product_variants'][$this->color]) ? "COALESCE(v.{$this->color},'')" : "''";
+        $sizeCol=isset($this->columns['product_variants']['size_label']) ? "COALESCE(v.size_label,v.display_name)" : "v.display_name";
+        return $this->sql->run("
+            SELECT v.sku, NULL AS qty, p.name, $colorCol, $sizeCol, COALESCE(s.on_hand,0)
+            FROM product_variants v
+            JOIN products p ON p.id=v.product_id
+            LEFT JOIN stock_levels s ON s.variant_id=v.id AND s.warehouse_id=?
+            ORDER BY p.name, v.sort_order, v.sku
+            LIMIT 20000
+        ",[$wid])->fetchAll(\PDO::FETCH_NUM);
+    }
+
+    public function applyQuickStock(array $rows,int $warehouseId,string $ref,string $fileHash,bool $commit):array
+    {
+        if(!$this->canQuickStock)$this->fail('Bạn không có quyền nhập kho.');
+        if(!$this->hasImportsTable())$this->fail('Chưa có bảng data_imports. Hãy chạy file migration 007_data_imports.sql trước.');
+
+        $activeWarehouses=$this->sql->all('SELECT id,code,name FROM warehouses WHERE is_active=1 ORDER BY id');
+        if(!$activeWarehouses)$this->fail('Chưa có kho nào đang hoạt động.');
+        $warehouse=null;
+        if($warehouseId>0){
+            foreach($activeWarehouses as $w){
+                if((int)$w['id']===$warehouseId){$warehouse=$w;break;}
+            }
+            if(!$warehouse)$this->fail('Kho đã chọn không hoạt động hoặc không tồn tại.');
+        }elseif(count($activeWarehouses)===1){
+            $warehouse=$activeWarehouses[0];
+            $warehouseId=(int)$warehouse['id'];
+        }else{
+            $this->fail('Vui lòng chọn kho nhập hàng.');
+        }
+
+        if($ref===''){
+            $ref='NK-'.gmdate('Ymd-His',time()+7*3600).'-'.strtoupper(bin2hex(random_bytes(2)));
+        }
+        if(!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,47}$/D',$ref))$this->fail('Mã phiếu cần 1–48 ký tự không dấu.');
+
+        if($fileHash!=='' && preg_match('/^[a-f0-9]{64}$/D',$fileHash)){
+            $usedHashes=(array)($_SESSION['hub_imported_hashes']??[]);
+            if(in_array($fileHash,$usedHashes,true)){
+                $this->fail('Tệp Excel này vừa được nhập kho thành công. Nếu muốn nhập lại, hãy đổi nội dung hoặc tải lại trang.');
+            }
+        }
+
+        if(!$rows || count($rows)>1000)$this->fail('Mỗi phiếu nhập kho nhanh cần từ 1 đến 1.000 dòng có số lượng.');
+
+        $colorCol=isset($this->columns['product_variants'][$this->color]) ? "COALESCE(v.{$this->color},'')" : "''";
+        $sizeCol=isset($this->columns['product_variants']['size_label']) ? "COALESCE(v.size_label,v.display_name)" : "v.display_name";
+
+        $db=$this->sql->db;
+        $db->beginTransaction();
+        try{
+            if($this->sql->one('SELECT id FROM data_imports WHERE ref=? FOR UPDATE',[$ref])){
+                $this->fail("Mã phiếu $ref đã tồn tại. Hãy đổi mã phiếu khác.");
+            }
+
+            $seenSkus=[];
+            $plan=[];
+            $bad=0;
+            $validItems=[];
+
+            foreach($rows as $line=>$cells){
+                if(!is_array($cells)||count($cells)<2)$this->fail('Dữ liệu dòng không đúng cấu trúc 2 cột (SKU, Số lượng).');
+                $sku=trim((string)($cells[0]??''));
+                $qtyRaw=trim((string)($cells[1]??''));
+                if($sku==='' && $qtyRaw==='')continue;
+                if($qtyRaw==='')continue;
+
+                $error='';
+                $productName='—';
+                $color='—';
+                $size='—';
+                $before=0;
+                $after=0;
+                $qtyDisplay=$qtyRaw;
+
+                if($sku===''){
+                    $error='Thiếu mã SKU.';
+                }elseif(isset($seenSkus[$sku])){
+                    $error="SKU $sku bị trùng trong tệp.";
+                }
+                if($sku!=='')$seenSkus[$sku]=true;
+
+                $variant=$sku!==''?$this->sql->one("
+                    SELECT v.id, v.sku, p.name AS product_name, $colorCol AS color_name, $sizeCol AS size_label
+                    FROM product_variants v
+                    JOIN products p ON p.id=v.product_id
+                    WHERE v.sku=? FOR UPDATE
+                ",[$sku]):null;
+
+                if($error==='' && !$variant){
+                    $error="Không tìm thấy SKU $sku trong hệ thống.";
+                }
+
+                if($variant){
+                    $productName=$variant['product_name'];
+                    $color=$variant['color_name']!==''?$variant['color_name']:'—';
+                    $size=$variant['size_label']!==''?$variant['size_label']:'—';
+                    $level=$this->sql->one('SELECT on_hand,reserved FROM stock_levels WHERE warehouse_id=? AND variant_id=? FOR UPDATE',[$warehouseId,(int)$variant['id']]);
+                    $before=(int)($level['on_hand']??0);
+                }
+
+                if($error===''){
+                    if(!preg_match('/^-?\d+$/D',$qtyRaw)){
+                        $error='Số lượng phải là số nguyên.';
+                    }else{
+                        $qty=(int)$qtyRaw;
+                        if($qty<=0){
+                            $error='Số lượng nhập phải lớn hơn 0.';
+                        }elseif($qty>1000000){
+                            $error='Số lượng nhập tối đa 1.000.000 mỗi dòng.';
+                        }elseif($before+$qty>4294967295){
+                            $error='Tồn kho sau khi nhập vượt giới hạn hệ thống.';
+                        }else{
+                            $after=$before+$qty;
+                            $qtyDisplay=(string)$qty;
+                            $validItems[]=[
+                                'variant_id'=>(int)$variant['id'],
+                                'sku'=>$variant['sku'],
+                                'qty'=>$qty,
+                                'before'=>$before,
+                                'after'=>$after,
+                                'has_level'=>$level!==null,
+                            ];
+                        }
+                    }
+                }
+
+                if($error!=='')$bad++;
+                $plan[]=[
+                    'line'=>(int)$line,
+                    'sku'=>$sku,
+                    'product_name'=>$productName,
+                    'color'=>$color,
+                    'size'=>$size,
+                    'warehouse'=>$warehouse['name'].' ('.$warehouse['code'].')',
+                    'before'=>$before,
+                    'qty'=>$qtyDisplay,
+                    'after'=>$error===''?$after:$before,
+                    'error'=>$error,
+                ];
+            }
+
+            if(!$plan)$this->fail('Không có dòng nào có số lượng nhập để xử lý.');
+
+            $signature=hash('sha256',serialize([$this->actor,$warehouseId,$ref,$rows,$plan]));
+            if(!$commit){
+                $db->rollBack();
+                $_SESSION['hub_quick_preview']=$bad?null:[$signature,time()+900];
+                return [
+                    'mode'=>'quick',
+                    'ref'=>$ref,
+                    'warehouse'=>$warehouse['name'].' ('.$warehouse['code'].')',
+                    'plan'=>$plan,
+                    'bad'=>$bad,
+                ];
+            }
+
+            [$prev,$ttl]=$_SESSION['hub_quick_preview']??['',0];
+            if($bad||$ttl<time()||!hash_equals($prev,$signature))$this->fail('Dữ liệu xem trước đã thay đổi hoặc hết hạn. Vui lòng bấm Xem trước lại.');
+
+            $this->sql->run(
+                'INSERT INTO data_imports(ref,actor,sheets,row_count) VALUES(?,?,?,?)',
+                [$ref,$this->actor,'NhapKhoNhanh ('.$warehouse['code'].')',count($validItems)]
+            );
+            $importId=$this->sql->id();
+
+            foreach($validItems as $item){
+                if(!$item['has_level']){
+                    $this->sql->run('INSERT INTO stock_levels(warehouse_id,variant_id,on_hand,reserved) VALUES(?,?,?,0)',[$warehouseId,$item['variant_id'],$item['after']]);
+                }else{
+                    $this->sql->run('UPDATE stock_levels SET on_hand=? WHERE warehouse_id=? AND variant_id=?',[$item['after'],$warehouseId,$item['variant_id']]);
+                }
+                $this->sql->run(
+                    'INSERT INTO stock_movements(warehouse_id,variant_id,actor_user_id,idempotency_key,event_type,delta_on_hand,delta_reserved,note) VALUES(?,?,?,UNHEX(?),?,?,0,?)',
+                    [$warehouseId,$item['variant_id'],$this->actor,hash('sha256',"hub/$ref/$warehouseId/{$item['variant_id']}"),'receipt',$item['qty'],"Nhập kho nhanh Excel · $ref"]
+                );
+            }
+
+            (new AdminAudit($this->sql,$this->actor))->record('quick-import','data_imports',$importId);
+            $db->commit();
+            unset($_SESSION['hub_quick_preview']);
+            if($fileHash!=='' && preg_match('/^[a-f0-9]{64}$/D',$fileHash)){
+                $hashes=(array)($_SESSION['hub_imported_hashes']??[]);
+                $hashes[]=$fileHash;
+                $_SESSION['hub_imported_hashes']=array_slice(array_values(array_unique($hashes)),-20);
+            }
+            return ['saved'=>count($validItems),'ref'=>$ref];
+        }finally{
+            if($db->inTransaction())$db->rollBack();
         }
     }
 
@@ -139,6 +367,7 @@ final class DataHub
 
     public function apply(array $data,string $ref,bool $commit):array
     {
+        if(!$this->hasImportsTable())$this->fail('Chưa có bảng data_imports. Hãy chạy file migration 007_data_imports.sql trước.');
         if(!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,47}$/D',$ref))$this->fail('Sai mã phiếu.');
         $count=0;
         foreach($data as $key=>$rows){

@@ -8,7 +8,8 @@
 #hub button.solid{background:#116453;color:white}
 #hub button:disabled{opacity:.5}
 #hub-ref{flex:auto;min-width:0;border-color:#adbecd;font-weight:400}
-#hub label{font-weight:600;margin-bottom:6px}
+.hub-warehouse-auto{padding:9px 12px;border-radius:9px;background:#f3faf7;border:1px solid #cfe4dc;font-size:14px}
+#hub label{font-weight:600;margin-bottom:6px;display:block}
 .hub-drop{padding:24px 12px;background:#f3faf7;border:1px dashed #72ab9d;border-radius:12px;text-align:center;margin-bottom:20px;overflow-wrap:anywhere}
 .hub-drop small{display:block}
 .hub-options{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:14px}
