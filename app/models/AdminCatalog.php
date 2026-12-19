@@ -12,6 +12,7 @@ use Store\Services\CloudinaryService;
 final class AdminCatalog
 {
     private ?bool $cloudinaryColumns = null;
+    private ?bool $customAttrTable = null;
 
     public function __construct(private readonly Sql $sql, private readonly AdminAudit $audit)
     {
@@ -323,18 +324,57 @@ final class AdminCatalog
         [$table,$key]=$scope==='variant'?['variant','variant_id']:['product','product_id'];
         $rows=$this->sql->all('SELECT a.* FROM category_attributes ca JOIN attributes a ON a.id=ca.attribute_id
             WHERE ca.category_id=? AND a.scope=? ORDER BY ca.sort_order,a.name',[$category,$scope]);
+        $categoryAttrIds = array_map(static fn (array $r): int => (int) $r['id'], $rows);
+
         $options=[]; $selected=[]; $values=[];
-        foreach ($this->sql->all('SELECT o.* FROM attribute_options o JOIN category_attributes ca ON ca.attribute_id=o.attribute_id
-            WHERE ca.category_id=? ORDER BY o.sort_order,o.id',[$category]) as $option) {
-            $options[$option['attribute_id']][$option['id']]=$option['label'];
-        }
         foreach ($this->sql->all("SELECT attribute_id,option_id FROM {$table}_attribute_options WHERE $key=?",[$id]) as $row) {
             $selected[$row['attribute_id']][]=$row['option_id'];
         }
         foreach ($this->sql->all("SELECT attribute_id,number_value,text_value FROM {$table}_attribute_values WHERE $key=?",[$id]) as $row) {
             $values[$row['attribute_id']]=$row['number_value'] ?? $row['text_value'];
         }
-        return compact('rows','options','selected','values');
+
+        if ($scope === 'variant') {
+            foreach ($this->sql->all('SELECT o.* FROM attribute_options o JOIN category_attributes ca ON ca.attribute_id=o.attribute_id
+                WHERE ca.category_id=? ORDER BY o.sort_order,o.id',[$category]) as $option) {
+                $options[$option['attribute_id']][$option['id']]=$option['label'];
+            }
+            return compact('rows','options','selected','values');
+        }
+
+        $allProductAttrs = $this->sql->all("SELECT * FROM attributes WHERE scope='product' ORDER BY name, id");
+        $allAttrIds = array_map(static fn (array $r): int => (int) $r['id'], $allProductAttrs);
+        if ($allAttrIds) {
+            $placeholders = implode(',', array_fill(0, count($allAttrIds), '?'));
+            foreach ($this->sql->all("SELECT o.* FROM attribute_options o WHERE o.attribute_id IN ($placeholders) ORDER BY o.sort_order,o.id", $allAttrIds) as $option) {
+                $options[$option['attribute_id']][$option['id']]=$option['label'];
+            }
+        }
+
+        $availableAttributes = [];
+        $customExisting = [];
+        foreach ($allProductAttrs as $attr) {
+            $attrId = (int) $attr['id'];
+            if (in_array($attrId, $categoryAttrIds, true)) {
+                continue;
+            }
+            $availableAttributes[] = [
+                'id' => $attrId,
+                'name' => $attr['name'],
+                'value_type' => $attr['value_type'],
+                'unit' => $attr['unit'],
+                'options' => $options[$attrId] ?? [],
+            ];
+            if (isset($selected[$attrId]) || array_key_exists($attrId, $values)) {
+                $customExisting[] = $attr;
+            }
+        }
+
+        $customNew = $this->hasCustomAttrTable()
+            ? $this->sql->all('SELECT id, name, value_text FROM product_custom_attributes WHERE product_id=? ORDER BY sort_order, id', [$id])
+            : [];
+
+        return compact('rows','options','selected','values','availableAttributes','customExisting','customNew');
     }
 
     public function saveAttributes(int $product,int $sku,AdminInput $input): void
@@ -347,8 +387,11 @@ final class AdminCatalog
                 ?? throw new HttpError(404,'Không tìm thấy sản phẩm.');
             if ($sku) $this->sku($product,$sku);
             $set=$this->attributes((int) $record['category_id'],$scope,$id);
+            $usedNames = [];
+
             foreach ($set['rows'] as $attribute) {
                 $attributeId=(int) $attribute['id'];
+                $usedNames[mb_strtolower(trim($attribute['name']))] = true;
                 $type=$attribute['value_type'];
                 $field='attr_'.$attributeId;
                 if ($type==='choice' || $type==='multi_choice') {
@@ -373,8 +416,130 @@ final class AdminCatalog
                     }
                 }
             }
+
+            if ($scope === 'product') {
+                $availableById = array_column($set['availableAttributes'] ?? [], null, 'id');
+                $categoryAttrIds = array_map(static fn (array $r): int => (int) $r['id'], $set['rows']);
+                if ($categoryAttrIds) {
+                    $ph = implode(',', array_fill(0, count($categoryAttrIds), '?'));
+                    $this->sql->run("DELETE FROM product_attribute_options WHERE product_id=? AND attribute_id NOT IN ($ph)", [$id, ...$categoryAttrIds]);
+                    $this->sql->run("DELETE FROM product_attribute_values WHERE product_id=? AND attribute_id NOT IN ($ph)", [$id, ...$categoryAttrIds]);
+                } else {
+                    $this->sql->run('DELETE FROM product_attribute_options WHERE product_id=?', [$id]);
+                    $this->sql->run('DELETE FROM product_attribute_values WHERE product_id=?', [$id]);
+                }
+
+                $postedCustomIds = $_POST['custom_attr_id'] ?? [];
+                $postedRowKeys = $_POST['custom_attr_row'] ?? [];
+                $postedCustomVals = $_POST['custom_attr_val'] ?? [];
+                if (is_array($postedCustomIds) && is_array($postedRowKeys)) {
+                    foreach ($postedCustomIds as $idx => $rawAttrId) {
+                        $attrId = filter_var($rawAttrId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                        if ($attrId === false) {
+                            continue;
+                        }
+                        if (!isset($availableById[$attrId])) {
+                            throw new HttpError(422, 'Thuộc tính có sẵn đã chọn không hợp lệ hoặc đã thuộc danh mục.');
+                        }
+                        $attr = $availableById[$attrId];
+                        $normName = mb_strtolower(trim($attr['name']));
+                        if (isset($usedNames[$normName])) {
+                            throw new HttpError(422, 'Không được chọn trùng tên thuộc tính “' . $attr['name'] . '”.');
+                        }
+                        $usedNames[$normName] = true;
+
+                        $rowKey = (string) ($postedRowKeys[$idx] ?? '');
+                        $rawVal = $postedCustomVals[$rowKey] ?? '';
+                        $type = $attr['value_type'];
+
+                        if ($type === 'choice' || $type === 'multi_choice') {
+                            $optIds = is_array($rawVal) ? $rawVal : [$rawVal];
+                            $optIds = array_values(array_unique(array_filter(
+                                array_map(static fn ($v) => filter_var($v, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]), $optIds),
+                                static fn ($v): bool => $v !== false
+                            )));
+                            if (!$optIds) {
+                                throw new HttpError(422, 'Hãy chọn giá trị cho thuộc tính “' . $attr['name'] . '”.');
+                            }
+                            if (array_diff($optIds, array_keys($attr['options']))) {
+                                throw new HttpError(422, 'Giá trị lựa chọn của “' . $attr['name'] . '” không hợp lệ.');
+                            }
+                            foreach ($optIds as $optId) {
+                                $this->sql->run(
+                                    'INSERT INTO product_attribute_options (product_id, attribute_id, option_id, value_type, scope) VALUES (?, ?, ?, ?, ?)',
+                                    [$id, $attrId, $optId, $type, 'product']
+                                );
+                            }
+                        } else {
+                            $val = is_string($rawVal) ? trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', '', $rawVal)) : '';
+                            if ($val === '') {
+                                throw new HttpError(422, 'Hãy nhập giá trị cho thuộc tính “' . $attr['name'] . '”.');
+                            }
+                            if ($type === 'number' && !preg_match('/\A-?[0-9]{1,9}(?:\.[0-9]{1,3})?\z/D', $val)) {
+                                throw new HttpError(422, 'Giá trị của “' . $attr['name'] . '” phải là số (tối đa 3 chữ số thập phân).');
+                            }
+                            if (mb_strlen($val) > 500) {
+                                throw new HttpError(422, 'Giá trị của “' . $attr['name'] . '” tối đa 500 ký tự.');
+                            }
+                            $this->sql->run(
+                                'INSERT INTO product_attribute_values (product_id, attribute_id, value_type, scope, number_value, text_value) VALUES (?, ?, ?, ?, ?, ?)',
+                                [$id, $attrId, $type, 'product', $type === 'number' ? $val : null, $type === 'text' ? $val : null]
+                            );
+                        }
+                    }
+                }
+
+                $newNames = $_POST['new_attr_name'] ?? [];
+                $newValues = $_POST['new_attr_value'] ?? [];
+                $customRowsToSave = [];
+                if (is_array($newNames) && is_array($newValues)) {
+                    foreach ($newNames as $idx => $rawName) {
+                        $name = is_string($rawName) ? trim((string) preg_replace('/[\x00-\x1F\x7F]+/u', ' ', $rawName)) : '';
+                        $val = is_string($newValues[$idx] ?? null) ? trim((string) preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]+/u', '', $newValues[$idx])) : '';
+                        if ($name === '' && $val === '') {
+                            continue;
+                        }
+                        if ($name === '' || $val === '') {
+                            throw new HttpError(422, 'Thuộc tính tự nhập cần điền đầy đủ cả tên thuộc tính và giá trị.');
+                        }
+                        if (mb_strlen($name) > 120 || mb_strlen($val) > 500) {
+                            throw new HttpError(422, 'Tên thuộc tính tối đa 120 ký tự và giá trị tối đa 500 ký tự.');
+                        }
+                        $norm = mb_strtolower($name);
+                        if (isset($usedNames[$norm])) {
+                            throw new HttpError(422, 'Không được trùng tên thuộc tính “' . $name . '”.');
+                        }
+                        $usedNames[$norm] = true;
+                        $customRowsToSave[] = [$name, $val];
+                    }
+                }
+
+                if ($this->hasCustomAttrTable()) {
+                    $this->sql->run('DELETE FROM product_custom_attributes WHERE product_id=?', [$id]);
+                    foreach ($customRowsToSave as $sort => [$name, $val]) {
+                        $this->sql->run(
+                            'INSERT INTO product_custom_attributes (product_id, name, value_text, sort_order) VALUES (?, ?, ?, ?)',
+                            [$id, $name, $val, $sort]
+                        );
+                    }
+                } elseif ($customRowsToSave) {
+                    throw new HttpError(422, 'Cơ sở dữ liệu chưa có bảng product_custom_attributes. Hãy chạy file migration 003_product_custom_attributes.sql trước.');
+                }
+            }
+
             $this->audit->record('save','attributes_'.$scope,$id);
         });
+    }
+
+    private function hasCustomAttrTable(): bool
+    {
+        if ($this->customAttrTable !== null) {
+            return $this->customAttrTable;
+        }
+        $row = $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_custom_attributes' LIMIT 1"
+        );
+        return $this->customAttrTable = ($row !== null);
     }
 
     private function pruneProductAttributes(int $id,int $category): void

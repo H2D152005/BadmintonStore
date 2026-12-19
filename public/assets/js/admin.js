@@ -241,3 +241,163 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 })();
+
+(() => {
+    const form = document.querySelector('[data-custom-attrs-form]');
+    if (!form) return;
+
+    const rowsEl = form.querySelector('[data-custom-attrs-rows]');
+    const addExistingBtn = form.querySelector('[data-add-existing-attr]');
+    const addNewBtn = form.querySelector('[data-add-new-attr]');
+    const dirtyEl = form.querySelector('[data-attrs-dirty]');
+    const errorEl = form.querySelector('[data-attrs-error]');
+    let available = [];
+    let defaultNames = [];
+    try {
+        available = JSON.parse(form.dataset.availableAttrs || '[]');
+        defaultNames = JSON.parse(form.dataset.defaultNames || '[]');
+    } catch {
+        available = [];
+        defaultNames = [];
+    }
+    const availableMap = new Map(available.map(item => [String(item.id), item]));
+    let seq = Date.now();
+
+    function markDirty() {
+        if (dirtyEl) dirtyEl.hidden = false;
+        if (errorEl) errorEl.hidden = true;
+    }
+
+    function escapeHtml(text) {
+        const div = document.createElement('div');
+        div.textContent = String(text ?? '');
+        return div.innerHTML;
+    }
+
+    function buildValueControl(attr, rowKey) {
+        if (!attr) {
+            return `<input class="form-control" type="text" name="custom_attr_val[${escapeHtml(rowKey)}]" placeholder="Chọn thuộc tính trước" disabled>`;
+        }
+        if (attr.value_type === 'choice') {
+            const opts = Object.entries(attr.options || {})
+                .map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`)
+                .join('');
+            return `<select class="form-select" name="custom_attr_val[${escapeHtml(rowKey)}]" required><option value="">Chọn giá trị</option>${opts}</select>`;
+        }
+        if (attr.value_type === 'multi_choice') {
+            const opts = Object.entries(attr.options || {})
+                .map(([id, label]) => `<option value="${escapeHtml(id)}">${escapeHtml(label)}</option>`)
+                .join('');
+            return `<select class="form-select" name="custom_attr_val[${escapeHtml(rowKey)}][]" multiple size="4" required>${opts}</select>`;
+        }
+        if (attr.value_type === 'number') {
+            const placeholder = attr.unit ? `Nhập số (${attr.unit})` : 'Nhập số';
+            return `<input class="form-control" type="number" step="any" name="custom_attr_val[${escapeHtml(rowKey)}]" maxlength="13" placeholder="${escapeHtml(placeholder)}" required>`;
+        }
+        return `<input class="form-control" type="text" name="custom_attr_val[${escapeHtml(rowKey)}]" maxlength="500" placeholder="Nhập giá trị" required>`;
+    }
+
+    function createExistingRow() {
+        const rowKey = 'ex_' + (++seq);
+        const optionsHtml = available
+            .map(a => `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name + (a.unit ? ' (' + a.unit + ')' : ''))}</option>`)
+            .join('');
+        const row = document.createElement('div');
+        row.className = 'custom-attr-row';
+        row.dataset.customRow = 'existing';
+        row.dataset.rowKey = rowKey;
+        row.innerHTML = `
+            <input type="hidden" name="custom_attr_row[]" value="${escapeHtml(rowKey)}">
+            <label class="admin-field">
+                <span>Thuộc tính có sẵn</span>
+                <select class="form-select" name="custom_attr_id[]" data-existing-attr-select required>
+                    <option value="">Chọn thuộc tính</option>
+                    ${optionsHtml}
+                </select>
+            </label>
+            <label class="admin-field" data-existing-value-wrap>
+                <span>Giá trị</span>
+                ${buildValueControl(null, rowKey)}
+            </label>
+            <div class="custom-attr-remove-wrap">
+                <button type="button" class="btn btn-outline-danger" data-remove-custom-row>Xóa</button>
+            </div>
+        `;
+        rowsEl.appendChild(row);
+        markDirty();
+    }
+
+    function createNewRow() {
+        const row = document.createElement('div');
+        row.className = 'custom-attr-row';
+        row.dataset.customRow = 'new';
+        row.innerHTML = `
+            <label class="admin-field">
+                <span>Tên thuộc tính mới</span>
+                <input class="form-control" type="text" name="new_attr_name[]" maxlength="120" placeholder="Ví dụ: Kích thước" required>
+            </label>
+            <label class="admin-field">
+                <span>Giá trị</span>
+                <input class="form-control" type="text" name="new_attr_value[]" maxlength="500" placeholder="Ví dụ: 2,7 cm × 110 cm" required>
+            </label>
+            <div class="custom-attr-remove-wrap">
+                <button type="button" class="btn btn-outline-danger" data-remove-custom-row>Xóa</button>
+            </div>
+        `;
+        rowsEl.appendChild(row);
+        markDirty();
+    }
+
+    addExistingBtn?.addEventListener('click', createExistingRow);
+    addNewBtn?.addEventListener('click', createNewRow);
+
+    rowsEl?.addEventListener('click', event => {
+        const removeBtn = event.target.closest('[data-remove-custom-row]');
+        if (!removeBtn) return;
+        removeBtn.closest('.custom-attr-row')?.remove();
+        markDirty();
+    });
+
+    rowsEl?.addEventListener('change', event => {
+        const select = event.target.closest('[data-existing-attr-select]');
+        if (!select) return;
+        const row = select.closest('.custom-attr-row');
+        const valueWrap = row?.querySelector('[data-existing-value-wrap]');
+        if (!row || !valueWrap) return;
+        const attr = availableMap.get(select.value) || null;
+        valueWrap.innerHTML = `<span>Giá trị</span>${buildValueControl(attr, row.dataset.rowKey || '')}`;
+        markDirty();
+    });
+
+    form.addEventListener('input', markDirty);
+    form.addEventListener('change', markDirty);
+
+    form.addEventListener('submit', event => {
+        const seen = new Set(defaultNames);
+        let duplicate = '';
+
+        form.querySelectorAll('[data-existing-attr-select]').forEach(sel => {
+            const attr = availableMap.get(sel.value);
+            if (!attr) return;
+            const norm = attr.name.trim().toLowerCase();
+            if (seen.has(norm)) duplicate = attr.name;
+            seen.add(norm);
+        });
+
+        form.querySelectorAll('input[name="new_attr_name[]"]').forEach(input => {
+            const raw = input.value.trim();
+            if (!raw) return;
+            const norm = raw.toLowerCase();
+            if (seen.has(norm)) duplicate = raw;
+            seen.add(norm);
+        });
+
+        if (duplicate) {
+            event.preventDefault();
+            if (errorEl) {
+                errorEl.textContent = `Không được trùng tên thuộc tính “${duplicate}”.`;
+                errorEl.hidden = false;
+            }
+        }
+    });
+})();

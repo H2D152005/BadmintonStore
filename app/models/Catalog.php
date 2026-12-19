@@ -403,12 +403,12 @@ final class Catalog
             FROM {$entity}_attribute_options f
             JOIN attributes a ON a.id = f.attribute_id
             JOIN attribute_options o ON o.id = f.option_id
-            JOIN category_attributes ca ON ca.attribute_id = a.id AND ca.category_id = ?
+            LEFT JOIN category_attributes ca ON ca.attribute_id = a.id AND ca.category_id = ?
             WHERE f.{$entity}_id IN ($slots)
             UNION ALL
             SELECT f.{$entity}_id, a.name, a.code, a.unit, COALESCE(f.text_value, CAST(f.number_value AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_0900_ai_ci)
             FROM {$entity}_attribute_values f JOIN attributes a ON a.id = f.attribute_id
-            JOIN category_attributes ca ON ca.attribute_id = a.id AND ca.category_id = ?
+            LEFT JOIN category_attributes ca ON ca.attribute_id = a.id AND ca.category_id = ?
             WHERE f.{$entity}_id IN ($slots)
             ORDER BY code, spec_value
         ", [$categoryId, ...$ids, $categoryId, ...$ids]);
@@ -419,6 +419,20 @@ final class Catalog
                 $value = rtrim(rtrim($value, '0'), '.') . ' ' . $row['unit'];
             }
             $specs[$row['entity_id']][$row['name']][] = $value;
+        }
+        if ($scope === 'product' && $ids) {
+            $hasCustom = $this->rows(
+                "SELECT 1 FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_custom_attributes' LIMIT 1"
+            );
+            if ($hasCustom) {
+                $customRows = $this->rows(
+                    "SELECT product_id, name, value_text FROM product_custom_attributes WHERE product_id IN ($slots) ORDER BY sort_order, id",
+                    $ids
+                );
+                foreach ($customRows as $row) {
+                    $specs[$row['product_id']][$row['name']][] = $row['value_text'];
+                }
+            }
         }
         return $specs;
     }

@@ -40,7 +40,7 @@ $pages = [
     'cart'=>['Giỏ hàng','cart'], 'checkout'=>['Thanh toán','checkout'],
     'order'=>['Chi tiết đơn hàng','order'],
     'chat'=>['Trợ lý AI','home'],
-    'about'=>['Giới thiệu','content'], 'contact'=>['Liên hệ','content'],
+    'about'=>['Giới thiệu','content'], 'news'=>['Tin tức cầu lông','content'], 'contact'=>['Liên hệ','content'],
 ];
 
 if (!isset($pages[$page])) {

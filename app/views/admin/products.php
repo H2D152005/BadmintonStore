@@ -43,7 +43,7 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
     </form>
 </section>
 <?php if ($id): ?>
-    <?php if ($productAttrs['rows']): $attrs=$productAttrs; $skuId=0; require __DIR__.'/product-attrs.php'; endif; ?>
+    <?php $attrs=$productAttrs; $skuId=0; require __DIR__.'/product-attrs.php'; ?>
     <section class="admin-panel">
         <h2>Phiên bản và giá</h2>
         <?php adminTable(['SKU','Phiên bản','Giá bán','Giá gốc','Trạng thái',''],array_map(static fn($r)=>[

@@ -48,6 +48,16 @@
 .admin-preview-meta span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:600; }
 .admin-preview-meta small { color:#5d7288; }
 .admin-preview-remove { position:absolute; top:4px; right:4px; width:22px; height:22px; border:0; border-radius:999px; background:#10243acc; color:#fff; font-weight:700; line-height:1; cursor:pointer; }
+.custom-attrs-block { margin-top:18px; padding-top:16px; border-top:1px solid #dce7ef; }
+.custom-attrs-block h3 { font-size:1rem; font-weight:700; margin:0 0 4px; }
+.custom-attrs-rows { display:grid; gap:12px; }
+.custom-attr-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:12px; align-items:end; }
+.custom-attr-remove-wrap { display:flex; align-items:end; }
+.custom-attrs-footer { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-top:16px; padding-top:14px; border-top:1px solid #dce7ef; }
+@media (max-width:767px) {
+    .custom-attr-row { grid-template-columns:1fr; }
+    .custom-attr-remove-wrap { justify-content:flex-end; }
+}
 @media (min-width:992px) {
     .admin-modal { padding-left:240px!important; padding-right:16px; }
     .admin-modal .modal-dialog { width:min(100%,calc(100vw - 272px)); }
