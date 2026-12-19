@@ -1,0 +1,24 @@
+#hub{color:#193734;font-size:15px}
+.hub-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.hub-top{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+#hub .hub-top h2{margin:0}
+#hub p,#hub small{font-size:14px;color:#52677a;margin:10px 0 16px}
+#hub button,#hub-ref{border:1px solid #187360;border-radius:9px;padding:9px 14px;color:#115c4e;background:white;font-weight:650}
+#hub button:hover{background:#e8f6f2}
+#hub button.solid{background:#116453;color:white}
+#hub button:disabled{opacity:.5}
+#hub-ref{flex:auto;min-width:0;border-color:#adbecd;font-weight:400}
+#hub label{font-weight:600;margin-bottom:6px}
+.hub-drop{padding:24px 12px;background:#f3faf7;border:1px dashed #72ab9d;border-radius:12px;text-align:center;margin-bottom:20px;overflow-wrap:anywhere}
+.hub-drop small{display:block}
+.hub-options{display:grid;grid-template-columns:1fr 1fr;gap:6px;font-size:14px}
+.hub-options input{accent-color:#146752;width:16px;height:16px;vertical-align:middle;margin-right:4px}
+#hub-note:not(:empty){padding:13px 16px;border-radius:10px;background:#e0f5ed;color:#105445;overflow-wrap:anywhere}
+#hub .bad,#hub-note.bad{background:#ffefea;color:#9a321e}
+.hub-scroll{max-height:400px;overflow:auto;margin-top:14px}
+.hub-scroll table{width:100%;font-size:14px}
+.hub-scroll :is(th,td){padding:11px;border-bottom:1px solid #dee8ee;overflow-wrap:anywhere;min-width:70px}
+.hub-scroll th{position:sticky;top:0;text-align:left;background:#f1f6fb}
+.hub-scroll td:last-child{min-width:135px}
+@media(max-width:1200px){.hub-grid{grid-template-columns:1fr;gap:0}}
+@media(max-width:500px){.hub-options{grid-template-columns:1fr}}

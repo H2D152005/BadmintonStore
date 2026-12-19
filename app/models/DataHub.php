@@ -1,0 +1,321 @@
+<?php
+declare(strict_types=1);
+namespace Store\Models;
+
+use Store\Helpers\{HttpError,Response,AdminInput};
+use PDOException;
+
+final class DataHub
+{
+    public const RIGHTS=['catalog.manage','inventory.manage','promotions.manage','customers.read','users.roles.manage','shipments.manage','payments.manage','orders.manage'];
+    private const SHEETS=[
+        'DanhMuc'=>[0,'Danh mục','Slug|Tên|Slug cha','Tạo mới. Đặt danh mục cha trước con.'],
+        'ThuongHieu'=>[0,'Thương hiệu','Slug|Tên','Tạo mới. Slug viết thường, dùng gạch ngang.'],
+        'SanPham'=>[0,'Sản phẩm','Slug|Tên|Danh mục|Thương hiệu|Trạng thái|Tóm tắt|Mô tả|Nổi bật','Tạo mới. Tham chiếu bằng slug. draft hoặc active. Nổi bật 1 hoặc 0.'],
+        'BienThe'=>[0,'Biến thể SKU','SKU|Slug|Tên phiên bản|Mã phiên bản|Màu|HEX|Kích thước|Giá bán|Giá gốc','Tạo SKU mới. Ví dụ color=red|size=m, #FF0000. Giá nguyên VND.'],
+        'GiaBan'=>[0,'Cập nhật giá','SKU|Giá bán|Giá gốc','Đổi giá SKU hiện có. Để trống giá gốc để xóa giá gốc.'],
+        'ThuocTinh'=>[0,'Thuộc tính','Slug|SKU|Mã thuộc tính|Giá trị','Mã đã gán danh mục. Chọn theo mã lựa chọn, nối bằng |. Bỏ trống SKU cho cấp sản phẩm.'],
+        'Rieng'=>[0,'Thông số riêng','Slug|Tên|Giá trị','Thêm thông số văn bản riêng cho sản phẩm.'],
+        'HinhAnh'=>[0,'Ảnh sản phẩm','Slug|SKU|URL|Thứ tự|Mô tả','URL HTTPS. Bỏ trống SKU cho ảnh chung.'],
+        'TonKho'=>[1,'Nhập và kiểm kê','Mã kho|SKU|Thao tác|Số lượng','NHAP cộng thêm, XUAT trừ, KIEMKE đặt tồn thực kể cả 0. Để trống số lượng để bỏ qua.'],
+        'KhuyenMai'=>[2,'Mã giảm giá','Mã|Tên|Loại|Mức giảm|Đơn tối thiểu|Bắt đầu|Kết thúc|Lượt dùng','Tạo mã giảm tiền hàng toàn cửa hàng. percent hoặc fixed. Giờ VN dạng 2026-12-31T23:59, kết thúc và lượt dùng tùy chọn.'],
+        'KhachHang'=>[3,'Khách hàng','Email|Họ tên|Điện thoại','Admin tạo hồ sơ khách hàng mới ở trạng thái khóa, không nhập mật khẩu.'],
+        'VanDon'=>[5,'Vận đơn','Mã đơn|ID kiện|Đơn vị|Mã vận đơn','Chỉ kiện đang chuẩn bị hoặc đang giao thuộc đơn đã xuất kho.'],
+        'BaoCaoKho'=>[1,'Tồn kho','Mã kho|SKU|Tồn thực|Đang giữ|Khả dụng',''],
+        'LichSuKho'=>[1,'Biến động kho','Ngày giờ VN|Kho|SKU|Loại|Thay đổi|Giữ|Người thực hiện|Ghi chú',''],
+        'DoanhThu'=>[6,'Doanh thu ngày','Ngày VN|Đã thu|Đã hoàn|Thuần',''],
+        'BanChay'=>[7,'Bán chạy','Slug|Sản phẩm|Đơn vị đã bán|Tiền hàng trước giảm',''],
+        'TuDien'=>[0,'Mã thuộc tính','Danh mục|Cấp|Mã|Tên|Kiểu|Mã lựa chọn|Nhãn',''],
+    ];
+    private array $columns=[];
+    private string $color, $hex;
+    private array $seen=[];
+    private array $meta=[];
+
+    public function __construct(private Sql $sql,private int $actor, callable $allows)
+    {
+        foreach(self::SHEETS as $name=>[$right,$label,$fields,$help]){
+            $admin=$name==='KhachHang' && $allows('users.roles.manage') && $sql->one("SELECT 1 FROM user_roles ur JOIN roles r ON r.id=ur.role_id WHERE ur.user_id=? AND r.code='administrator'",[$actor]);
+            if(!$allows(self::RIGHTS[$right]) && !$admin) continue;
+            if($name==='KhachHang' && !$admin) $help='';
+            $this->meta[$name]=['title'=>$label,'fields'=>explode('|',$fields),'hint'=>$help];
+        }
+        foreach($sql->all("SELECT TABLE_NAME AS t,COLUMN_NAME AS c FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name IN ('products','product_variants','product_custom_attributes','product_images')") as $r)
+            $this->columns[$r['t']][$r['c']]=true;
+        $this->color=isset($this->columns['product_variants']['color_name'])?'color_name':'swatch_name';
+        $this->hex=$this->color==='color_name'?'color_hex':'swatch_hex';
+    }
+
+    public function page():array
+    {
+        return ['hubSheets'=>$this->meta,'hubHistory'=>$this->sql->all(
+            'SELECT ref,sheets,row_count,created_at FROM data_imports WHERE actor=? ORDER BY id DESC LIMIT 20',[$this->actor])];
+    }
+
+    private function fail(string $message):never {throw new HttpError(422,$message);}
+    private function unique(string ...$key):void
+    {
+        $k=json_encode($key);
+        if(isset($this->seen[$k]))$this->fail('Trùng khóa trong tệp.');
+        $this->seen[$k]=true;
+    }
+
+    public function handle(array $post):never
+    {
+        try{
+            $task=$post['task']??'';
+            $data=json_decode((string)($post['payload']??''),true,10,JSON_THROW_ON_ERROR);
+            if(!is_array($data)||!$data)$this->fail('Chưa có dữ liệu.');
+            if($task==='export'){
+                $result=[];
+                foreach(array_unique($data) as $name){
+                    if(!isset($this->meta[$name]))$this->fail('Không có quyền xuất sheet này.');
+                    $result[$name]=$this->export($name);
+                }
+                Response::json(['sheets'=>$result]);
+            }
+            if(!in_array($task,['preview','commit'],true))$this->fail('Thao tác không hợp lệ.');
+            $ref=strtoupper(trim((string)($post['ref']??'')));
+            if(!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,47}$/D',$ref))$this->fail('Mã phiếu cần 1–48 ký tự không dấu.');
+            $out=$this->apply($data,$ref,$task==='commit');
+            Response::json($out);
+        }catch(HttpError $e){Response::json(['error'=>$e->getMessage()],422);}
+        catch(\Throwable $e){
+            error_log('DataHub '.get_class($e).' '.$e->getCode().' line '.$e->getLine());
+            Response::json(['error'=>'Lỗi xử lý. Kiểm tra cấu trúc bảng, dữ liệu và lịch sử phiếu.'],409);
+        }
+    }
+
+    private function export(string $name):array
+    {
+        $q=match($name){
+            'DanhMuc'=>'SELECT c.slug,c.name,p.slug FROM categories c LEFT JOIN categories p ON p.id=c.parent_id ORDER BY c.id',
+            'ThuongHieu'=>'SELECT slug,name FROM brands ORDER BY name',
+            'SanPham'=>'SELECT p.slug,p.name,c.slug,b.slug,p.status,p.summary,p.description,p.featured_at IS NOT NULL FROM products p JOIN categories c ON c.id=p.category_id JOIN brands b ON b.id=p.brand_id',
+            'BienThe'=>"SELECT v.sku,p.slug,v.display_name,v.option_key,v.$this->color,v.$this->hex,v.size_label,v.price,v.compare_at_price FROM product_variants v JOIN products p ON p.id=v.product_id",
+            'GiaBan'=>'SELECT sku,price,compare_at_price FROM product_variants ORDER BY sku',
+            'ThuocTinh'=>$this->attributeQuery('product').' UNION ALL '.$this->attributeQuery('variant'),
+            'Rieng'=>$this->customQuery(),
+            'TuDien'=>'SELECT c.slug,a.scope,a.code,a.name,a.value_type,o.code,o.label FROM attributes a JOIN category_attributes ca ON ca.attribute_id=a.id JOIN categories c ON c.id=ca.category_id LEFT JOIN attribute_options o ON o.attribute_id=a.id',
+            'HinhAnh'=>'SELECT p.slug,v.sku,i.file_path,i.sort_order,i.alt_text FROM product_images i JOIN products p ON p.id=i.product_id LEFT JOIN product_variants v ON v.id=i.variant_id',
+            'TonKho'=>"SELECT w.code,v.sku,'NHAP',NULL FROM warehouses w CROSS JOIN product_variants v WHERE w.is_active=1 ORDER BY w.code,v.sku",
+            'BaoCaoKho'=>'SELECT w.code,v.sku,COALESCE(s.on_hand,0),COALESCE(s.reserved,0),COALESCE(s.on_hand-s.reserved,0) FROM warehouses w CROSS JOIN product_variants v LEFT JOIN stock_levels s ON s.variant_id=v.id AND s.warehouse_id=w.id',
+            'LichSuKho'=>'SELECT m.created_at+INTERVAL 7 HOUR,w.code,v.sku,m.event_type,m.delta_on_hand,m.delta_reserved,u.display_name,m.note FROM stock_movements m JOIN warehouses w ON w.id=m.warehouse_id JOIN product_variants v ON v.id=m.variant_id LEFT JOIN users u ON u.id=m.actor_user_id ORDER BY m.id DESC',
+            'KhachHang'=>"SELECT u.email,u.display_name,u.phone FROM users u JOIN user_roles ur ON u.id=ur.user_id JOIN roles r ON r.id=ur.role_id WHERE r.code='customer'",
+            'VanDon'=>'SELECT o.order_number,s.id,s.carrier_code,s.tracking_number FROM shipments s JOIN orders o ON o.id=s.order_id',
+            'KhuyenMai'=>"SELECT c.code,p.name,p.discount_type,COALESCE(p.percent_off,p.amount_off),p.min_order_subtotal,DATE_FORMAT(p.starts_at+INTERVAL 7 HOUR,'%Y-%m-%dT%H:%i'),DATE_FORMAT(p.ends_at+INTERVAL 7 HOUR,'%Y-%m-%dT%H:%i'),c.max_uses FROM coupons c JOIN promotions p ON p.id=c.promotion_id",
+            'BanChay'=>"SELECT p.slug,p.name,SUM(i.quantity) qty,SUM(i.line_subtotal) FROM order_items i JOIN orders o ON o.id=i.order_id JOIN product_variants v ON v.id=i.variant_id JOIN products p ON p.id=v.product_id WHERE o.status='completed' GROUP BY p.id,p.slug,p.name ORDER BY qty DESC",
+            'DoanhThu'=>"SELECT DATE(t+INTERVAL 7 HOUR) d,SUM(income),SUM(refund),SUM(income)-SUM(refund) FROM (
+                SELECT p.succeeded_at t,p.amount income,0 refund FROM payments p JOIN payment_methods m ON m.id=p.method_id WHERE p.status='succeeded' AND m.code<>'demo_qr'
+                UNION ALL SELECT f.processed_at,0,f.amount FROM payment_refunds f JOIN payments p ON p.id=f.payment_id JOIN payment_methods m ON m.id=p.method_id WHERE f.status='succeeded' AND m.code<>'demo_qr') x GROUP BY d ORDER BY d DESC"
+        };
+        $rows=$this->sql->run($q.' LIMIT 20001')->fetchAll(\PDO::FETCH_NUM);
+        if(count($rows)>20000)$this->fail("Sheet $name vượt 20.000 dòng, không xuất thiếu dữ liệu.");
+        return $rows;
+    }
+    private function attributeQuery(string $scope):string
+    {
+        $target=$scope==='product'?"NULL,p.id":"v.sku,v.id";
+        $sku=$scope==='product'?'NULL':'v.sku';
+        $join=$scope==='product'?'JOIN products p ON p.id=f.product_id':'JOIN product_variants v ON v.id=f.variant_id JOIN products p ON p.id=v.product_id';
+        return "SELECT p.slug,$sku,a.code,COALESCE(CAST(f.number_value AS CHAR),f.text_value) FROM {$scope}_attribute_values f $join JOIN attributes a ON a.id=f.attribute_id
+            UNION ALL SELECT p.slug,$sku,a.code,GROUP_CONCAT(o.code ORDER BY o.id SEPARATOR '|') FROM {$scope}_attribute_options f $join JOIN attributes a ON a.id=f.attribute_id JOIN attribute_options o ON o.id=f.option_id GROUP BY p.slug,$target,a.code";
+    }
+    private function customColumns():array
+    {
+        $cols=$this->columns['product_custom_attributes']??[];
+        foreach([['attribute_name','attribute_value'],['name','value'],['attr_name','attr_value'],['label','value']] as [$n,$v])
+            if(isset($cols[$n],$cols[$v],$cols['product_id']))return [$n,$v];
+        $this->fail('Cần đối chiếu cấu trúc product_custom_attributes.');
+    }
+    private function customQuery():string
+    {
+        if(isset($this->columns['product_custom_attributes'])){
+            [$n,$v]=$this->customColumns();
+            return "SELECT p.slug,t.$n,t.$v FROM product_custom_attributes t JOIN products p ON p.id=t.product_id";
+        }
+        return "SELECT p.slug,t.n,t.v FROM products p JOIN JSON_TABLE(COALESCE(p.extra_specs,JSON_ARRAY()), '$[*]' COLUMNS(n VARCHAR(100) PATH '$.name',v VARCHAR(500) PATH '$.value')) t ON TRUE";
+    }
+
+    public function apply(array $data,string $ref,bool $commit):array
+    {
+        if(!preg_match('/^[A-Z0-9][A-Z0-9_.-]{0,47}$/D',$ref))$this->fail('Sai mã phiếu.');
+        $count=0;
+        foreach($data as $key=>$rows){
+            if(empty($this->meta[$key]['hint']) || !is_array($rows))$this->fail("Sheet không được nhập: $key");
+            $count+=count($rows);
+        }
+        if(!$count||$count>1000)$this->fail('Mỗi phiếu cần 1–1.000 dòng.');
+        $db=$this->sql->db;
+        $this->seen=[];
+        $db->beginTransaction();
+        try{
+            try{
+                $this->sql->run('INSERT INTO data_imports(ref,actor,sheets,row_count) VALUES(?,?,?,?)',[$ref,$this->actor,implode(', ',array_keys($data)),$count]);
+            }catch(PDOException $e){
+                if(($e->errorInfo[1]??0)==1062)$this->fail('Mã phiếu đã được ghi. Xem lịch sử trước khi thử lại.');
+                throw $e;
+            }
+            $id=$this->sql->id();
+            $plan=[];$bad=0;
+            foreach($this->meta as $key=>$meta){
+                foreach($data[$key]??[] as $line=>$cells){
+                    if(!is_array($cells)||!array_is_list($cells)||count($cells)!==count($meta['fields'])||
+                        count(array_filter($cells,'is_string'))!==count($cells))$this->fail("Sai cấu trúc $key.");
+                    $db->exec('SAVEPOINT hub_row');
+                    $error='';
+                    try{$note=$this->write($key,array_map('trim',$cells),$ref);}
+                    catch(HttpError|PDOException $e){
+                        if($e instanceof PDOException && !in_array($e->errorInfo[1]??0,[1062,1264,1406,1452,3819,4025]))throw $e;
+                        $db->exec('ROLLBACK TO SAVEPOINT hub_row');
+                        $error=$e instanceof HttpError?$e->getMessage():'Dữ liệu trùng hoặc vi phạm ràng buộc.';
+                        $note='';$bad++;
+                    }
+                    $plan[]=[$key,(int)$line,$cells[0],$note,$error];
+                }
+            }
+            $signature=hash('sha256',serialize([$this->actor,$ref,$data,$plan]));
+            if(!$commit){
+                $db->rollBack();
+                $_SESSION['hub_preview']=$bad?null:[$signature,time()+900];
+                return compact('plan','bad');
+            }
+            [$prev,$ttl]=$_SESSION['hub_preview']??['',0];
+            if($bad||$ttl<time()||!hash_equals($prev,$signature))$this->fail('Dữ liệu thay đổi hoặc hết hạn. Xem trước lại.');
+            (new AdminAudit($this->sql,$this->actor))->record('import','data_imports',$id);
+            $db->commit();
+            unset($_SESSION['hub_preview']);
+            return ['saved'=>$count];
+        }finally{if($db->inTransaction())$db->rollBack();}
+    }
+
+    private function write(string $key,array $v,string $ref):string
+    {
+        $sql=$this->sql;
+        $input=new AdminInput($v);
+        $text=fn(int $i,int $n,bool $req=true)=>$input->text((string)$i,$n,$req);
+        $num=fn(int $i,int $max=999999999999,bool $opt=false)=>$input->number((string)$i,0,$max,$opt);
+        $slug=function(string $s){
+            if(!preg_match('/^[a-z0-9]+(-[a-z0-9]+)*$/D',$s))$this->fail('Slug không hợp lệ.');
+            return $s;
+        };
+        $product=fn($s)=>$sql->one('SELECT * FROM products WHERE slug=? FOR UPDATE',[$s])??$this->fail('Không tìm thấy sản phẩm.');
+        $variant=fn($s)=>$sql->one('SELECT * FROM product_variants WHERE sku=? FOR UPDATE',[$s])??$this->fail('Không tìm thấy SKU.');
+        $find=fn($t,$s)=>($sql->one("SELECT id FROM $t WHERE slug=? FOR UPDATE",[$s])['id']??$this->fail("Không tìm thấy mã $s."));
+        if(!in_array($key,['ThuocTinh','Rieng','HinhAnh','TonKho','VanDon'],true))$this->unique($key,$v[0]);
+        switch($key){
+            case 'DanhMuc':
+                $sql->run('INSERT INTO categories(slug,name,parent_id) VALUES(?,?,?)',[$slug($text(0,120)),$text(1,120),$v[2]!==''?$find('categories',$v[2]):null]);
+                return 'Tạo '.$v[1];
+            case 'ThuongHieu':
+                $sql->run('INSERT INTO brands(slug,name) VALUES(?,?)',[$slug($text(0,120)),$text(1,120)]);
+                return 'Tạo '.$v[1];
+            case 'SanPham':
+                $state=$v[4]===''?'draft':$input->pick('4',['draft','active','archived']);
+                $sql->run('INSERT INTO products(slug,name,category_id,brand_id,status,summary,description,featured_at,published_at) VALUES(?,?,?,?,?,?,?,IF(?,UTC_TIMESTAMP(),NULL),IF(?,UTC_TIMESTAMP(),NULL))',
+                    [$slug($text(0,180)),$text(1,220),$find('categories',$v[2]),$find('brands',$v[3]),$state,
+                    $input->text('5',500,false,true),$input->text('6',15000,false,true),$num(7,1,true)??0,(int)($state==='active')]);
+                return "Tạo $v[1] · $state";
+            case 'BienThe':
+                $p=$product($v[1]);$color=$text(4,60,false);$hex=$text(5,7,false);$size=$text(6,60,false);
+                if($hex!==''&&(!$color||!preg_match('/^#[0-9a-f]{6}$/iD',$hex)))$this->fail('Cần tên màu và HEX #RRGGBB.');
+                if(!preg_match('/^[A-Za-z0-9_=-]+(\|[A-Za-z0-9_=-]+)*$/D',$text(3,160)))$this->fail('Mã phiên bản không hợp lệ.');
+                if(($color!==''||$size!=='')&&$sql->one("SELECT id FROM product_variants WHERE product_id=? AND COALESCE($this->color,'')=? AND COALESCE(size_label,'')=? FOR UPDATE",[$p['id'],$color,$size]))$this->fail('Trùng màu và kích thước.');
+                $price=$num(7);$old=$num(8,999999999999,true);
+                if($old!==null&&$old<=$price)$this->fail('Giá gốc phải lớn hơn giá bán.');
+                $sql->run("INSERT INTO product_variants(sku,product_id,display_name,option_key,$this->color,$this->hex,size_label,price,compare_at_price) VALUES(?,?,?,?,?,?,?,?,?)",
+                    [$input->code('0',64),$p['id'],$text(2,160),$v[3],$color?:null,$hex?:null,$size===''?null:$size,$price,$old]);
+                return "Tạo $v[1] · $v[2] · $price ₫";
+            case 'GiaBan':
+                $r=$variant($v[0]);$price=$num(1);$old=$num(2,999999999999,true);
+                if($old!==null&&$old<=$price)$this->fail('Giá gốc phải lớn hơn giá bán.');
+                $sql->run('UPDATE product_variants SET price=?,compare_at_price=? WHERE id=?',[$price,$old,$r['id']]);
+                return $r['price']." → $price ₫ · Giá gốc ".($r['compare_at_price']??'—').' → '.($old??'—');
+            case 'HinhAnh':
+                $p=$product($v[0]);$r=$v[1]!==''?$variant($v[1]):null;
+                if($r&&$r['product_id']!=$p['id'])$this->fail('SKU khác sản phẩm.');
+                $url=$text(2,500);
+                if(!str_starts_with($url,'https://')||!filter_var($url,FILTER_VALIDATE_URL))$this->fail('Cần URL HTTPS hợp lệ.');
+                if($sql->one('SELECT id FROM product_images WHERE product_id=? AND variant_id <=> ? AND file_path=?',[$p['id'],$r['id']??null,$url]))$this->fail('Ảnh đã tồn tại.');
+                $provider=isset($this->columns['product_images']['storage_provider'])?",storage_provider='external'":'';
+                $sql->run("INSERT INTO product_images SET product_id=?,variant_id=?,file_path=?,sort_order=?,alt_text=?$provider",[$p['id'],$r['id']??null,$url,$num(3,65535,true)??0,$text(4,255,false)]);
+                return "Gắn ảnh $v[1] · $url";
+            case 'Rieng':
+                $p=$product($v[0]);$n=$text(1,100);$val=$text(2,500);
+                if($sql->one('SELECT a.id FROM attributes a JOIN category_attributes ca ON ca.attribute_id=a.id WHERE ca.category_id=? AND a.name=?',[$p['category_id'],$n]))$this->fail('Đã có thuộc tính danh mục.');
+                if(isset($this->columns['product_custom_attributes'])){
+                    [$name,$value]=$this->customColumns();
+                    if($sql->one("SELECT 1 FROM product_custom_attributes WHERE product_id=? AND $name=?",[$p['id'],$n]))$this->fail('Trùng thông số.');
+                    $sql->run("INSERT INTO product_custom_attributes(product_id,$name,$value) VALUES(?,?,?)",[$p['id'],$n,$val]);
+                }else{
+                    $extra=json_decode($p['extra_specs']??'[]',true,8,JSON_THROW_ON_ERROR);
+                    foreach($extra as $item)if(preg_match('/^'.preg_quote($item['name'],'/').'$/iuD',$n))$this->fail('Trùng thông số.');
+                    if(count($extra)>=30)$this->fail('Tối đa 30 dòng.');
+                    $extra[]=['name'=>$n,'value'=>$val];
+                    $sql->run('UPDATE products SET extra_specs=? WHERE id=?',[json_encode($extra,JSON_THROW_ON_ERROR),$p['id']]);
+                }
+                return "Thêm $n · $val";
+            case 'ThuocTinh':
+                $p=$product($v[0]);$r=$v[1]!==''?$variant($v[1]):null;
+                if($r&&$r['product_id']!=$p['id'])$this->fail('SKU khác sản phẩm.');
+                $scope=$r?'variant':'product';$id=$r['id']??$p['id'];
+                $attr=$sql->one('SELECT a.* FROM attributes a JOIN category_attributes c ON c.attribute_id=a.id WHERE c.category_id=? AND a.scope=? AND a.code=?',[$p['category_id'],$scope,$v[2]])??$this->fail('Kiểm tra mã thuộc tính, cấp và danh mục.');
+                $this->unique($key,$v[0],$v[1],$v[2]);
+                $type=$attr['value_type'];$val=$text(3,500);$aid=$attr['id'];
+                $options=in_array($type,['choice','multi_choice'],true);
+                $table=$scope.'_attribute_'.($options?'options':'values');
+                if($sql->one("SELECT 1 FROM $table WHERE {$scope}_id=? AND attribute_id=?",[$id,$aid]))$this->fail('Đã có giá trị, sửa trực tiếp trong Admin.');
+                if($options){
+                    $codes=explode('|',$val);
+                    if($type==='choice'&&count($codes)!==1)$this->fail('Chỉ được chọn một giá trị.');
+                    foreach($codes as $code){
+                        $o=$sql->one('SELECT id FROM attribute_options WHERE attribute_id=? AND code=?',[$aid,trim($code)])??$this->fail("Không có lựa chọn $code.");
+                        $sql->run("INSERT INTO $table({$scope}_id,attribute_id,option_id,value_type,scope) VALUES(?,?,?,?,?)",[$id,$aid,$o['id'],$type,$scope]);
+                    }
+                }else{
+                    if($type==='number'&&!preg_match('/^-?[0-9]{1,9}(\.[0-9]{1,3})?$/D',$val))$this->fail('Cần số, tối đa 3 số thập phân.');
+                    $sql->run("INSERT INTO $table({$scope}_id,attribute_id,value_type,scope,number_value,text_value) VALUES(?,?,?,?,?,?)",[$id,$aid,$type,$scope,$type==='number'?$val:null,$type==='text'?$val:null]);
+                }
+                return "Thêm $v[1] $v[2] · $val";
+            case 'TonKho':
+                if($v[3]==='')return 'Bỏ qua ô trống';
+                $this->unique($key,$v[0],$v[1]);
+                $w=$sql->one('SELECT id FROM warehouses WHERE code=? AND is_active=1 FOR UPDATE',[$v[0]])['id']??$this->fail('Kho không hoạt động hoặc sai mã.');
+                $r=$variant($v[1]);$id=$r['id'];$qty=$num(3,1000000);
+                $mode=$input->pick('2',['NHAP','XUAT','KIEMKE']);
+                $s=$sql->one('SELECT on_hand,reserved FROM stock_levels WHERE warehouse_id=? AND variant_id=? FOR UPDATE',[$w,$id]);
+                $before=(int)($s['on_hand']??0);$held=(int)($s['reserved']??0);
+                $after=match($mode){'NHAP'=>$before+$qty,'XUAT'=>$before-$qty,'KIEMKE'=>$qty};
+                if($after<$held||$after>4294967295)$this->fail('Tồn mới vượt giới hạn hoặc dưới lượng đang giữ.');
+                if($after===$before)return "Không đổi · $before";
+                if(!$s)$sql->run('INSERT INTO stock_levels(warehouse_id,variant_id) VALUES(?,?)',[$w,$id]);
+                $sql->run('UPDATE stock_levels SET on_hand=? WHERE warehouse_id=? AND variant_id=?',[$after,$w,$id]);
+                $sql->run('INSERT INTO stock_movements(warehouse_id,variant_id,actor_user_id,idempotency_key,event_type,delta_on_hand,delta_reserved,note) VALUES(?,?,?,UNHEX(?),?,?,0,?)',
+                    [$w,$id,$this->actor,hash('sha256',"hub/$ref/$w/$id"),$mode==='NHAP'?'receipt':'adjustment',$after-$before,"Excel $mode · $ref"]);
+                return "$v[1] · $before → $after · Đang giữ $held";
+            case 'KhachHang':
+                $email=$text(0,254);
+                if(!filter_var($email,FILTER_VALIDATE_EMAIL))$this->fail('Sai email.');
+                $role=$sql->one("SELECT id FROM roles WHERE code='customer'")??$this->fail('Thiếu vai trò customer.');
+                $sql->run("INSERT INTO users(email,display_name,phone,password_hash,status) VALUES(?,?,?,?,'disabled')",[$email,$text(1,120),$text(2,25,false)?:null,password_hash(bin2hex(random_bytes(32)),PASSWORD_DEFAULT)]);
+                $sql->run('INSERT INTO user_roles(user_id,role_id) VALUES(?,?)',[$sql->id(),$role['id']]);
+                return 'Tạo hồ sơ khóa · '.$v[1];
+            case 'KhuyenMai':
+                $type=$input->pick('2',['percent','fixed']);$value=$text(3,12);
+                if($type==='percent'&&(!preg_match('/^\d{1,3}(\.\d{1,2})?$/D',$value)||(float)$value<=0||(float)$value>100))$this->fail('Tỷ lệ phải trên 0 đến 100%.');
+                $start=$input->time('5');$end=$input->time('6',true);
+                if($end&&$end<=$start)$this->fail('Sai thời gian kết thúc.');
+                $sql->run("INSERT INTO promotions(name,activation,discount_type,percent_off,amount_off,min_order_subtotal,starts_at,ends_at,is_active) VALUES(?,'coupon',?,?,?,?,?,?,1)",
+                    [$text(1,160),$type,$type==='percent'?$value:null,$type==='fixed'?$input->number('3',1,999999999999):null,$num(4),$start,$end]);
+                $sql->run('INSERT INTO coupons(promotion_id,code,max_uses) VALUES(?,?,?)',[$sql->id(),strtoupper($input->code('0',48)),$input->number('7',1,4294967295,true)]);
+                return "Tạo mã toàn cửa hàng · $type $value · $v[5] – $v[6]";
+            case 'VanDon':
+                $id=$input->number('1');$carrier=$input->code('2',40);$tracking=$input->code('3',100);
+                $this->unique($key,(string)$id);
+                $row=$sql->one("SELECT s.* FROM shipments s JOIN orders o ON o.id=s.order_id WHERE s.id=? AND o.order_number=? AND o.status='shipped' AND s.status IN ('preparing','in_transit') FOR UPDATE",[$id,$v[0]])??$this->fail('Sai đơn, kiện hoặc trạng thái giao.');
+                $sql->run('UPDATE shipments SET carrier_code=?,tracking_number=? WHERE id=?',[$carrier,$tracking,$id]);
+                return "Kiện $id · ".$row['carrier_code'].' '.$row['tracking_number']." → $carrier $tracking";
+        }
+        $this->fail('Sheet chỉ dùng để xuất.');
+    }
+}

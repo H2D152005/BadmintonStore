@@ -32,6 +32,7 @@ final class AdminController
         'orders'=>['Đơn hàng',['orders.manage','shipments.manage','payments.manage']],
         'customers'=>['Khách hàng',['customers.read','users.roles.manage']],
         'inventory'=>['Kho hàng',['inventory.manage']],
+        'datahub'=>['Nhập / Xuất dữ liệu',\Store\Models\DataHub::RIGHTS],
         'promotions'=>['Mã giảm giá',['promotions.manage']],
         'reviews'=>['Đánh giá',['reviews.moderate']],
         'users'=>['Người dùng',['users.roles.manage']],
@@ -65,6 +66,14 @@ final class AdminController
         }
         if (!isset($nav[$section])) throw new HttpError(403,'Tài khoản không có quyền mở mục này.');
         $data=['section'=>$section,'adminNav'=>$nav,'adminTitle'=>$nav[$section],'adminView'=>$section];
+        if ($section==='datahub') {
+            $hub=new \Store\Models\DataHub($this->sql,(int)$this->access->user['id'],$this->access->allows(...));
+            if ($method==='POST') {
+                Session::verifyCsrf();
+                $hub->handle($_POST);
+            }
+            return $data+$hub->page();
+        }
         if ($method==='POST') {
             if (empty($_POST) && empty($_FILES) && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
                 http_response_code(413);
