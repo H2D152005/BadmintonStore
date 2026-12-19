@@ -273,15 +273,24 @@ final class Catalog
             return null;
         }
         $variantIds = array_column($variants, 'id');
-        $imgCols = $this->hasImageColorCol()
-            ? 'id, variant_id, color_name, file_path, alt_text'
-            : 'id, variant_id, NULL AS color_name, file_path, alt_text';
-        $product['images'] = $this->rows(
-            "SELECT $imgCols FROM product_images WHERE product_id = ?
-             AND (variant_id IS NULL OR variant_id IN (" . self::slots($variantIds) . '))
-             ORDER BY variant_id IS NOT NULL, sort_order, id',
-            [$product['product_id'], ...$variantIds]
-        );
+        if ($this->hasImageColorCol()) {
+            $product['images'] = $this->rows(
+                'SELECT pi.id, pi.variant_id, COALESCE(pi.color_name, pv.color_name) AS color_name, pi.file_path, pi.alt_text
+                 FROM product_images pi
+                 LEFT JOIN product_variants pv ON pv.id = pi.variant_id
+                 WHERE pi.product_id = ?
+                   AND (pi.variant_id IS NULL OR pi.variant_id IN (' . self::slots($variantIds) . '))
+                 ORDER BY pi.variant_id IS NOT NULL, pi.sort_order, pi.id',
+                [$product['product_id'], ...$variantIds]
+            );
+        } else {
+            $product['images'] = $this->rows(
+                'SELECT id, variant_id, NULL AS color_name, file_path, alt_text FROM product_images WHERE product_id = ?
+                 AND (variant_id IS NULL OR variant_id IN (' . self::slots($variantIds) . '))
+                 ORDER BY variant_id IS NOT NULL, sort_order, id',
+                [$product['product_id'], ...$variantIds]
+            );
+        }
         $variantSpecs = $this->specifications('variant', $variantIds, (int) $product['category_id']);
         foreach ($variants as &$variant) {
             $variant['specs'] = $variantSpecs[$variant['id']] ?? [];

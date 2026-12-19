@@ -100,9 +100,10 @@ const purchaseForm = document.querySelector('[data-purchase]');
 function pickGalleryForVariant(variantId, colorName) {
     const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
     if (!thumbs.length) return;
+    const normColor = (colorName || '').trim().toLowerCase();
     const matched = thumbs.find(btn => btn.dataset.variantId === String(variantId))
-        || (colorName ? thumbs.find(btn => btn.dataset.colorName === colorName) : null)
-        || thumbs.find(btn => btn.dataset.variantId === '0' && !btn.dataset.colorName)
+        || (normColor ? thumbs.find(btn => (btn.dataset.colorName || '').trim().toLowerCase() === normColor) : null)
+        || thumbs.find(btn => btn.dataset.variantId === '0' && !(btn.dataset.colorName || '').trim())
         || thumbs[0];
     activateGalleryButton(matched);
 }
