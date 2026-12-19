@@ -46,20 +46,44 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
     <?php $attrs=$productAttrs; $skuId=0; require __DIR__.'/product-attrs.php'; ?>
     <section class="admin-panel">
         <h2>Phiên bản và giá</h2>
-        <?php adminTable(['SKU','Phiên bản','Giá bán','Giá gốc','Trạng thái',''],array_map(static fn($r)=>[
-            $r['sku'],$r['display_name'],money((int)$r['price']),$r['compare_at_price']===null?'—':money((int)$r['compare_at_price']),$r['is_active']?'Đang bán':'Ẩn',
+        <?php adminTable(['SKU','Màu sắc','Kích thước / Quy cách','Giá bán','Giá gốc','Tồn kho','Trạng thái',''],array_map(static fn($r)=>[
+            $r['sku'],
+            static function () use ($r): void {
+                if (!empty($r['color_name'])): ?>
+                    <span class="d-inline-flex align-items-center gap-2">
+                        <?php if (!empty($r['color_hex'])): ?><span class="admin-color-dot" style="background:<?= e($r['color_hex']) ?>"></span><?php endif; ?>
+                        <span><?= e($r['color_name']) ?></span>
+                    </span>
+                <?php else: ?>—<?php endif;
+            },
+            $r['size_label'] ?? $r['display_name'],
+            money((int)$r['price']),
+            $r['compare_at_price']===null?'—':money((int)$r['compare_at_price']),
+            (int)($r['stock'] ?? 0) . ' (thực ' . (int)($r['on_hand'] ?? 0) . ')',
+            $r['is_active']?'Đang bán':'Ẩn',
             static function () use ($r,$id,$listQuery): void { ?><a href="<?= adminUrl('products',['id'=>$id,'sub'=>$r['id']] + $listQuery) ?>#sku">Sửa SKU</a><?php },
         ],$variants)); ?>
         <h3 class="h6 mt-3" id="sku"><?= $sub?'Sửa SKU':'Thêm SKU' ?></h3>
         <?php adminStart('sku',$id); ?><input type="hidden" name="sku_id" value="<?= $sub ?>">
         <div class="admin-fields">
-            <?php adminField('SKU','sku',$variant['sku']??''); adminField('Mã phiên bản','option_key',$variant['option_key']??'');
-            adminField('Tên phiên bản','display_name',$variant['display_name']??'');
-            adminField('Giá bán hiện tại (₫)','price',$variant['price']??'','number');
-            adminField('Giá gốc nếu giảm (₫)','compare_at_price',$variant['compare_at_price']??'','number',[],false);
-            adminField('Khối lượng giao (g)','shipping_weight_g',$variant['shipping_weight_g']??'','number',[],false);
-            adminField('Thứ tự','sort_order',$variant['sort_order']??0,'number');
-            adminField('Đang bán','is_active',$variant['is_active']??1,'checkbox'); ?>
+            <?php adminField('SKU','sku',$variant['sku']??''); ?>
+            <?php adminField('Tên màu sắc (tùy chọn)','color_name',$variant['color_name']??'','text',[],false); ?>
+            <label class="admin-field">
+                <span>Mã màu HEX (tùy chọn)</span>
+                <div class="d-flex align-items-center gap-2">
+                    <input class="form-control form-control-color" type="color" value="<?= e($variant['color_hex'] ?? '#1C624E') ?>" data-color-picker aria-label="Chọn màu">
+                    <input class="form-control" type="text" name="color_hex" value="<?= e($variant['color_hex'] ?? '') ?>" maxlength="7" placeholder="#F7A8C4" data-color-hex>
+                </div>
+            </label>
+            <?php adminField('Kích thước / Quy cách (tùy chọn)','size_label',$variant['size_label']??'','text',[],false); ?>
+            <?php adminField('Tên phiên bản (tự tạo nếu để trống)','display_name',$variant['display_name']??'','text',[],false); ?>
+            <?php adminField('Mã phiên bản (tự tạo nếu để trống)','option_key',$variant['option_key']??'','text',[],false); ?>
+            <?php adminField('Giá bán hiện tại (₫)','price',$variant['price']??'','number'); ?>
+            <?php adminField('Giá gốc nếu giảm (₫)','compare_at_price',$variant['compare_at_price']??'','number',[],false); ?>
+            <?php adminField('Tồn kho thực (tùy chọn)','stock_on_hand',isset($variant['on_hand'])?(string)(int)$variant['on_hand']:'','number',[],false); ?>
+            <?php adminField('Khối lượng giao (g)','shipping_weight_g',$variant['shipping_weight_g']??'','number',[],false); ?>
+            <?php adminField('Thứ tự','sort_order',$variant['sort_order']??0,'number'); ?>
+            <?php adminField('Đang bán','is_active',$variant['is_active']??1,'checkbox'); ?>
         </div>
         <button class="btn btn-primary">Lưu SKU</button> <?php if ($sub): ?><a class="btn btn-outline-primary" href="<?= adminUrl('products',['id'=>$id] + $listQuery) ?>#sku">Thêm SKU</a><?php endif; ?>
         </form>
@@ -78,7 +102,15 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
                     <?php foreach ($images as $image): ?>
                         <tr data-image-row="<?= (int) $image['id'] ?>">
                             <td><img class="admin-thumb" src="<?= e(catalogPhoto($image['file_path'], 180)) ?>" alt="<?= e($image['alt_text'] ?? 'Ảnh sản phẩm') ?>"></td>
-                            <td><?= e($image['variant_id'] !== null ? ($variantLabels[(int) $image['variant_id']] ?? ('#' . $image['variant_id'])) : 'Tất cả') ?></td>
+                            <td><?php
+                                if ($image['variant_id'] !== null) {
+                                    echo e($variantLabels[(int) $image['variant_id']] ?? ('#' . $image['variant_id']));
+                                } elseif (!empty($image['color_name'])) {
+                                    echo e('Màu: ' . $image['color_name']);
+                                } else {
+                                    echo 'Tất cả';
+                                }
+                            ?></td>
                             <td>
                                 <form method="post" class="d-flex align-items-center gap-2">
                                     <?= csrfField() ?>
@@ -113,7 +145,10 @@ $modalTitle = $id ? ('Chỉnh sửa: ' . ($record['name'] ?? 'Sản phẩm')) : 
                     </label>
                     <?php adminField('Hoặc URL ảnh (https://... hoặc assets/images/...)','image_url','','text',[],false);
                     adminField('Văn bản thay thế','alt_text','','text',[],false);
-                    adminField('Phiên bản','variant_id','','select',[''=>'Tất cả']+$variantLabels,false);
+                    if (!empty($productColors)) {
+                        adminField('Gắn theo màu sắc (dùng chung mọi size)','color_name','','select',[''=>'Không gắn riêng màu']+$productColors,false);
+                    }
+                    adminField('Hoặc gắn riêng cho SKU','variant_id','','select',[''=>'Tất cả']+$variantLabels,false);
                     adminField('Thứ tự bắt đầu','sort_order',count($images),'number'); ?>
                 </div>
                 <div class="admin-upload-previews mb-3" data-admin-upload-previews hidden></div>

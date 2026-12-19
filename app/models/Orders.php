@@ -29,11 +29,27 @@ final class Orders
             throw new HttpError(404, 'Không tìm thấy đơn hàng.');
         }
         $id = $order['id'];
+        $hasColorCols = $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null && $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_variants' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null;
+        $imageExpr = $hasColorCols
+            ? "(SELECT i.file_path FROM product_images i WHERE i.product_id = v.product_id
+                   AND (i.variant_id = v.id
+                        OR (i.variant_id IS NULL AND i.color_name IS NOT NULL AND i.color_name = v.color_name)
+                        OR (i.variant_id IS NULL AND i.color_name IS NULL))
+                   ORDER BY (i.variant_id = v.id) DESC,
+                            (i.color_name IS NOT NULL AND i.color_name = v.color_name) DESC,
+                            i.sort_order, i.id LIMIT 1) AS image"
+            : "(SELECT i.file_path FROM product_images i WHERE i.product_id = v.product_id
+                   AND (i.variant_id IS NULL OR i.variant_id = v.id)
+                   ORDER BY i.variant_id IS NULL, i.sort_order, i.id LIMIT 1) AS image";
         return [
             'order'=>$order,
             'orderAddress'=>$this->sql->one('SELECT * FROM order_shipping_addresses WHERE order_id = ?', [$id]),
-            'orderItems'=>$this->sql->all('
-                SELECT oi.*, v.product_id, p.slug AS product_slug,
+            'orderItems'=>$this->sql->all("
+                SELECT oi.*, v.product_id, p.slug AS product_slug, $imageExpr,
                     r.rating AS reviewed_rating, r.title AS reviewed_title,
                     r.body AS reviewed_body, r.status AS reviewed_status
                 FROM order_items oi
@@ -42,7 +58,7 @@ final class Orders
                 LEFT JOIN reviews r ON r.product_id = p.id AND r.user_id = ?
                 WHERE oi.order_id = ?
                 ORDER BY oi.id
-            ', [$user, $id]),
+            ", [$user, $id]),
             'orderHistory'=>$this->sql->all('SELECT to_status, created_at FROM order_status_history WHERE order_id = ? ORDER BY id', [$id]),
             'orderPayments'=>$this->sql->all('
                 SELECT p.method_name, pm.code AS method_code, p.status, p.amount, p.provider_reference

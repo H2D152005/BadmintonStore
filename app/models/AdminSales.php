@@ -25,7 +25,23 @@ final class AdminSales
     {
         $header=$this->sql->one('SELECT * FROM orders WHERE id=?',[$id]) ?? throw new HttpError(404,'Không tìm thấy đơn.');
         $address=$this->sql->one('SELECT * FROM order_shipping_addresses WHERE order_id=?',[$id]);
-        $items=$this->sql->all('SELECT * FROM order_items WHERE order_id=? ORDER BY id',[$id]);
+        $hasColorCols = $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null && $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_variants' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null;
+        $imageExpr = $hasColorCols
+            ? "(SELECT i.file_path FROM product_images i WHERE i.product_id = v.product_id
+                   AND (i.variant_id = v.id
+                        OR (i.variant_id IS NULL AND i.color_name IS NOT NULL AND i.color_name = v.color_name)
+                        OR (i.variant_id IS NULL AND i.color_name IS NULL))
+                   ORDER BY (i.variant_id = v.id) DESC,
+                            (i.color_name IS NOT NULL AND i.color_name = v.color_name) DESC,
+                            i.sort_order, i.id LIMIT 1) AS image"
+            : "(SELECT i.file_path FROM product_images i WHERE i.product_id = v.product_id
+                   AND (i.variant_id IS NULL OR i.variant_id = v.id)
+                   ORDER BY i.variant_id IS NULL, i.sort_order, i.id LIMIT 1) AS image";
+        $items=$this->sql->all("SELECT oi.*, $imageExpr FROM order_items oi LEFT JOIN product_variants v ON v.id = oi.variant_id WHERE oi.order_id=? ORDER BY oi.id",[$id]);
         $history=$this->sql->all('SELECT * FROM order_status_history WHERE order_id=? ORDER BY id',[$id]);
         $payments=$this->sql->all('
             SELECT p.*, pm.code AS method_code

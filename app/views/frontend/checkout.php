@@ -106,7 +106,13 @@
                 <h2>Đơn hàng của bạn</h2>
                 <ul class="checkout-lines">
                     <?php foreach ($cartLines as $line): ?>
-                        <li><span><?= e($line['name'] . ' · ' . $line['display_name'] . ' × ' . $line['quantity']) ?></span><strong><?= money(Store\Models\Cart::amount($line)) ?></strong></li>
+                        <li>
+                            <span class="d-inline-flex align-items-center gap-2">
+                                <img class="line-thumb" src="<?= e(catalogPhoto($line['image'] ?? null, 100)) ?>" alt="" width="36" height="36" loading="lazy">
+                                <span><?= e($line['name'] . ' · ' . $line['display_name'] . ' × ' . $line['quantity']) ?></span>
+                            </span>
+                            <strong><?= money(Store\Models\Cart::amount($line)) ?></strong>
+                        </li>
                     <?php endforeach; ?>
                 </ul>
                 <div class="total-line"><span>Tạm tính</span><strong><?= money($subtotal) ?></strong></div>

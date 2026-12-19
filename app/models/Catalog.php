@@ -8,6 +8,9 @@ use PDO;
 
 final class Catalog
 {
+    private ?bool $variantColorCols = null;
+    private ?bool $imageColorCol = null;
+
     public function __construct(private readonly PDO $db)
     {
     }
@@ -270,9 +273,12 @@ final class Catalog
             return null;
         }
         $variantIds = array_column($variants, 'id');
+        $imgCols = $this->hasImageColorCol()
+            ? 'id, variant_id, color_name, file_path, alt_text'
+            : 'id, variant_id, NULL AS color_name, file_path, alt_text';
         $product['images'] = $this->rows(
-            'SELECT id, variant_id, file_path, alt_text FROM product_images WHERE product_id = ?
-             AND (variant_id IS NULL OR variant_id IN (' . self::slots($variantIds) . '))
+            "SELECT $imgCols FROM product_images WHERE product_id = ?
+             AND (variant_id IS NULL OR variant_id IN (" . self::slots($variantIds) . '))
              ORDER BY variant_id IS NOT NULL, sort_order, id',
             [$product['product_id'], ...$variantIds]
         );
@@ -383,15 +389,40 @@ final class Catalog
 
     private function sellableVariants(array $productIds): array
     {
-        return $this->rows('
-            SELECT v.id, v.product_id, v.sku, v.display_name, v.price, v.compare_at_price,
+        $extraCols = $this->hasVariantColorCols()
+            ? 'v.color_name, v.color_hex, v.size_label,'
+            : 'NULL AS color_name, NULL AS color_hex, NULL AS size_label,';
+        return $this->rows("
+            SELECT v.id, v.product_id, v.sku, v.display_name, $extraCols v.price, v.compare_at_price,
                 COALESCE((SELECT SUM(s.on_hand - s.reserved) FROM stock_levels s
                     JOIN warehouses w ON w.id = s.warehouse_id AND w.is_active = 1
                     WHERE s.variant_id = v.id), 0) AS stock
             FROM product_variants v
-            WHERE v.is_active = 1 AND v.product_id IN (' . self::slots($productIds) . ')
+            WHERE v.is_active = 1 AND v.product_id IN (" . self::slots($productIds) . ')
             ORDER BY v.sort_order, v.id
         ', $productIds);
+    }
+
+    private function hasVariantColorCols(): bool
+    {
+        if ($this->variantColorCols !== null) {
+            return $this->variantColorCols;
+        }
+        $rows = $this->rows(
+            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_variants' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        );
+        return $this->variantColorCols = ($rows !== []);
+    }
+
+    private function hasImageColorCol(): bool
+    {
+        if ($this->imageColorCol !== null) {
+            return $this->imageColorCol;
+        }
+        $rows = $this->rows(
+            "SELECT 1 FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        );
+        return $this->imageColorCol = ($rows !== []);
     }
 
     private function specifications(string $scope, array $ids, int $categoryId): array

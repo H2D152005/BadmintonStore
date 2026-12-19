@@ -25,6 +25,7 @@ $maxPrice = (int) max(array_column($product['variants'], 'price'));
                                 data-gallery-modal="<?= e(catalogPhoto($image['file_path'], 1400)) ?>"
                                 data-gallery-alt="<?= e($image['alt_text'] ?? $product['name']) ?>"
                                 data-variant-id="<?= (int) ($image['variant_id'] ?? 0) ?>"
+                                data-color-name="<?= e($image['color_name'] ?? '') ?>"
                                 aria-pressed="<?= $index === 0 ? 'true' : 'false' ?>">
                                 <img src="<?= e(catalogPhoto($image['file_path'], 180)) ?>" alt="<?= e($image['alt_text'] ?? $product['name']) ?>" width="68" height="68" loading="lazy">
                             </button>
@@ -43,29 +44,109 @@ $maxPrice = (int) max(array_column($product['variants'], 'price'));
             <h1><?= e($title) ?></h1>
             <div class="d-flex flex-wrap align-items-center gap-3 detail-meta">
                 <span data-current-sku><?= count($product['variants']) === 1 ? e($product['variants'][0]['sku']) : 'Chọn phiên bản để xem SKU' ?></span>
-                <span class="stock-tag<?= $inStock ? '' : ' out' ?>"><?= $inStock ? 'Còn hàng' : 'Hết hàng' ?></span>
+                <span class="stock-tag<?= $inStock ? '' : ' out' ?>" data-stock-tag><?= $inStock ? 'Còn hàng' : 'Hết hàng' ?></span>
             </div>
             <div class="detail-price">
                 <strong data-current-price><?= money($minPrice) ?><?= $maxPrice !== $minPrice ? ' – ' . money($maxPrice) : '' ?></strong>
                 <?php $oldPrice = count($product['variants']) === 1 ? $product['variants'][0]['compare_at_price'] : null; ?>
                 <del data-current-old <?= $oldPrice !== null ? '' : 'hidden' ?>><?= $oldPrice !== null ? money((int) $oldPrice) : '' ?></del>
             </div>
-            <form method="post" action="<?= route('cart') ?>" data-purchase>
+            <?php
+            $colors = [];
+            $sizes = [];
+            foreach ($product['variants'] as $v) {
+                $cName = trim((string) ($v['color_name'] ?? ''));
+                $sName = trim((string) ($v['size_label'] ?? ''));
+                if ($cName !== '' && !isset($colors[$cName])) {
+                    $colors[$cName] = $v['color_hex'] ?: '#CBD5E1';
+                }
+                if ($sName !== '' && !isset($sizes[$sName])) {
+                    $sizes[$sName] = $sName;
+                }
+            }
+            $hasDynamicMatrix = ($colors !== [] || $sizes !== []);
+            $sizeHeading = 'Kích thước / Quy cách';
+            if ($sizes) {
+                $joinedSizes = mb_strtolower(implode(' ', $sizes));
+                if (str_contains($joinedSizes, 'lẻ') || str_contains($joinedSizes, 'combo') || str_contains($joinedSizes, 'túi') || str_contains($joinedSizes, 'hộp')) {
+                    $sizeHeading = 'Quy cách';
+                } elseif (preg_match('/\b(?:3u|4u|5u)\b/i', $joinedSizes)) {
+                    $sizeHeading = 'Trọng lượng';
+                } else {
+                    $sizeHeading = 'Kích thước';
+                }
+            }
+            $defaultVariant = null;
+            foreach ($product['variants'] as $v) {
+                if ((int) $v['stock'] > 0) {
+                    $defaultVariant = $v;
+                    break;
+                }
+            }
+            $defaultVariant ??= $product['variants'][0];
+            $variantsPayload = array_map(static fn (array $v): array => [
+                'id' => (int) $v['id'],
+                'sku' => $v['sku'],
+                'display_name' => $v['display_name'],
+                'color_name' => (string) ($v['color_name'] ?? ''),
+                'color_hex' => (string) ($v['color_hex'] ?? ''),
+                'size_label' => (string) ($v['size_label'] ?? ''),
+                'price' => (int) $v['price'],
+                'price_text' => money((int) $v['price']),
+                'old_text' => $v['compare_at_price'] !== null ? money((int) $v['compare_at_price']) : '',
+                'stock' => (int) $v['stock'],
+            ], $product['variants']);
+            $variantsJson = json_encode($variantsPayload, JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT);
+            ?>
+            <form method="post" action="<?= route('cart') ?>" data-purchase <?= $hasDynamicMatrix ? 'data-variant-matrix="' . e($variantsJson ?: '[]') . '"' : '' ?>>
                 <?= csrfField() ?>
                 <fieldset <?= $inStock ? '' : 'disabled' ?>>
-                    <legend>Phiên bản</legend>
-                    <div class="variant-list">
-                        <?php foreach ($product['variants'] as $variant): ?>
-                            <label class="variant-option">
-                                <input type="radio" class="btn-check" name="variant" value="<?= e((string) $variant['id']) ?>"
-                                    data-stock="<?= (int) $variant['stock'] ?>" data-sku="<?= e($variant['sku']) ?>"
-                                    data-price="<?= e(money((int) $variant['price'])) ?>" data-old="<?= $variant['compare_at_price'] !== null ? e(money((int) $variant['compare_at_price'])) : '' ?>"
-                                    required <?= !(int) $variant['stock'] ? 'disabled' : '' ?>
-                                    <?= count($product['variants']) === 1 && $inStock ? 'checked' : '' ?>>
-                                <span><?= e($variant['display_name']) ?><?= !(int) $variant['stock'] ? ' · Hết hàng' : '' ?></span>
-                            </label>
-                        <?php endforeach; ?>
-                    </div>
+                    <?php if ($hasDynamicMatrix): ?>
+                        <input type="hidden" name="variant" value="<?= (int) $defaultVariant['id'] ?>" data-matrix-variant-id>
+                        <?php if ($colors): ?>
+                            <div class="variant-group">
+                                <div class="variant-group-label">Màu sắc · <strong data-selected-color-label><?= e($defaultVariant['color_name'] ?? array_key_first($colors)) ?></strong></div>
+                                <div class="color-swatch-list" role="radiogroup" aria-label="Chọn màu sắc">
+                                    <?php foreach ($colors as $cName => $cHex): ?>
+                                        <button type="button"
+                                            class="color-swatch<?= ($defaultVariant['color_name'] ?? '') === $cName ? ' is-active' : '' ?>"
+                                            data-color-option="<?= e($cName) ?>"
+                                            aria-label="Màu <?= e($cName) ?>"
+                                            aria-pressed="<?= ($defaultVariant['color_name'] ?? '') === $cName ? 'true' : 'false' ?>"
+                                            title="<?= e($cName) ?>"
+                                            style="--swatch-color: <?= e($cHex) ?>"></button>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                        <?php if ($sizes): ?>
+                            <div class="variant-group">
+                                <div class="variant-group-label"><?= e($sizeHeading) ?></div>
+                                <div class="variant-list" role="radiogroup" aria-label="<?= e($sizeHeading) ?>">
+                                    <?php foreach ($sizes as $sLabel): ?>
+                                        <button type="button"
+                                            class="size-pill<?= ($defaultVariant['size_label'] ?? '') === $sLabel ? ' is-active' : '' ?>"
+                                            data-size-option="<?= e($sLabel) ?>"
+                                            aria-pressed="<?= ($defaultVariant['size_label'] ?? '') === $sLabel ? 'true' : 'false' ?>"><?= e($sLabel) ?></button>
+                                    <?php endforeach; ?>
+                                </div>
+                            </div>
+                        <?php endif; ?>
+                    <?php else: ?>
+                        <legend>Phiên bản</legend>
+                        <div class="variant-list">
+                            <?php foreach ($product['variants'] as $variant): ?>
+                                <label class="variant-option">
+                                    <input type="radio" class="btn-check" name="variant" value="<?= e((string) $variant['id']) ?>"
+                                        data-stock="<?= (int) $variant['stock'] ?>" data-sku="<?= e($variant['sku']) ?>"
+                                        data-price="<?= e(money((int) $variant['price'])) ?>" data-old="<?= $variant['compare_at_price'] !== null ? e(money((int) $variant['compare_at_price'])) : '' ?>"
+                                        required <?= !(int) $variant['stock'] ? 'disabled' : '' ?>
+                                        <?= count($product['variants']) === 1 && $inStock ? 'checked' : '' ?>>
+                                    <span><?= e($variant['display_name']) ?><?= !(int) $variant['stock'] ? ' · Hết hàng' : '' ?></span>
+                                </label>
+                            <?php endforeach; ?>
+                        </div>
+                    <?php endif; ?>
                     <label class="quantity-label" for="product-quantity">Số lượng</label>
                     <div class="stepper" data-stepper>
                         <button type="button" data-step="-1" aria-label="Giảm số lượng">−</button>

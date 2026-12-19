@@ -80,6 +80,22 @@ final class Cart
             $filter .= ' AND ci.variant_id IN (' . implode(',', array_fill(0, count($variantIds), '?')) . ')';
             array_push($parameters, ...$variantIds);
         }
+        $hasColorCols = $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_images' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null && $this->sql->one(
+            "SELECT 1 AS ok FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'product_variants' AND COLUMN_NAME = 'color_name' LIMIT 1"
+        ) !== null;
+        $imageExpr = $hasColorCols
+            ? "(SELECT i.file_path FROM product_images i WHERE i.product_id = p.id
+                   AND (i.variant_id = v.id
+                        OR (i.variant_id IS NULL AND i.color_name IS NOT NULL AND i.color_name = v.color_name)
+                        OR (i.variant_id IS NULL AND i.color_name IS NULL))
+                   ORDER BY (i.variant_id = v.id) DESC,
+                            (i.color_name IS NOT NULL AND i.color_name = v.color_name) DESC,
+                            i.sort_order, i.id LIMIT 1) AS image"
+            : "(SELECT i.file_path FROM product_images i WHERE i.product_id = p.id
+                   AND (i.variant_id IS NULL OR i.variant_id = v.id)
+                   ORDER BY i.variant_id IS NULL, i.sort_order, i.id LIMIT 1) AS image";
         return $this->sql->all("
             WITH RECURSIVE visible AS (
                 SELECT id FROM categories WHERE parent_id IS NULL AND is_active = 1
@@ -91,9 +107,7 @@ final class Cart
                        AND (p.published_at IS NULL OR p.published_at <= UTC_TIMESTAMP(6))) AS sellable,
                    COALESCE((SELECT SUM(s.on_hand - s.reserved) FROM stock_levels s
                        JOIN warehouses w ON w.id = s.warehouse_id AND w.is_active = 1 WHERE s.variant_id = v.id), 0) AS stock,
-                   (SELECT i.file_path FROM product_images i WHERE i.product_id = p.id
-                       AND (i.variant_id IS NULL OR i.variant_id = v.id)
-                       ORDER BY i.variant_id IS NULL, i.sort_order, i.id LIMIT 1) AS image
+                   $imageExpr
             FROM cart_items ci
             JOIN product_variants v ON v.id = ci.variant_id
             JOIN products p ON p.id = v.product_id

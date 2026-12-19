@@ -401,3 +401,19 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     });
 })();
+
+(() => {
+    const picker = document.querySelector('[data-color-picker]');
+    const hexInput = document.querySelector('[data-color-hex]');
+    if (!picker || !hexInput) return;
+
+    picker.addEventListener('input', () => {
+        hexInput.value = picker.value.toUpperCase();
+    });
+    hexInput.addEventListener('input', () => {
+        const val = hexInput.value.trim();
+        if (/^#[0-9A-Fa-f]{6}$/.test(val)) {
+            picker.value = val;
+        }
+    });
+})();

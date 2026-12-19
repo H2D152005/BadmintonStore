@@ -21,7 +21,10 @@ $listQuery = array_filter(['p'=>$page>1?$page:null,'status'=>$status!==''?$statu
             <p><?= e($address['recipient_name'] . ' · ' . $address['phone']) ?><br><?= e(implode(', ',array_filter([$address['address_line'],$address['ward'],$address['district'],$address['province'],$address['country_code']]))) ?></p>
         <?php endif; ?>
         <p><?= e($header['shipping_method_name']) ?> · <?= e(storeDate($header['created_at'])) ?></p>
-        <?php adminTable(['Mặt hàng','Phiên bản','SKU','Số lượng','Thành tiền'],array_map(static fn($r)=>[$r['product_name'],$r['variant_name'],$r['sku_snapshot'],$r['quantity'],money((int)$r['line_subtotal'])],$detail['items'])); ?>
+        <?php adminTable(['Ảnh','Mặt hàng','Phiên bản','SKU','Số lượng','Thành tiền'],array_map(static fn($r)=>[
+            static function () use ($r): void { ?><img class="admin-thumb" style="max-width:42px;max-height:42px" src="<?= e(catalogPhoto($r['image'] ?? null, 100)) ?>" alt=""><?php },
+            $r['product_name'],$r['variant_name'],$r['sku_snapshot'],$r['quantity'],money((int)$r['line_subtotal'])
+        ],$detail['items'])); ?>
         <p class="mt-3 mb-2"><strong>Tổng đơn <?= money((int)$header['grand_total']) ?></strong> · Tạm tính <?= money((int)$header['subtotal']) ?> · Giao <?= money((int)$header['shipping_fee']) ?> · Giảm <?= money((int)$header['discount_total']) ?></p>
         <?php if ($header['customer_note'] && $access->allows('orders.manage')): ?><p>Ghi chú của khách · <?= e($header['customer_note']) ?></p><?php endif; ?>
         <?php if ($detail['discounts']): ?><p>Mã giảm giá · <?= e(implode(', ',array_filter(array_column($detail['discounts'],'coupon_code')))) ?></p><?php endif; ?>

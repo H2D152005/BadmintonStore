@@ -6,7 +6,15 @@
         <section class="surface">
             <h2>Sản phẩm</h2>
             <ul class="checkout-lines">
-                <?php foreach ($orderItems as $item): ?><li><span><?= e($item['product_name'] . ' · ' . $item['variant_name'] . ' × ' . $item['quantity']) ?></span><strong><?= money((int) $item['line_subtotal']) ?></strong></li><?php endforeach; ?>
+                <?php foreach ($orderItems as $item): ?>
+                    <li>
+                        <span class="d-inline-flex align-items-center gap-2">
+                            <img class="line-thumb" src="<?= e(catalogPhoto($item['image'] ?? null, 100)) ?>" alt="" width="36" height="36" loading="lazy">
+                            <span><?= e($item['product_name'] . ' · ' . $item['variant_name'] . ' × ' . $item['quantity']) ?></span>
+                        </span>
+                        <strong><?= money((int) $item['line_subtotal']) ?></strong>
+                    </li>
+                <?php endforeach; ?>
             </ul>
             <?php if ($orderAddress): ?>
                 <h2>Giao hàng</h2>

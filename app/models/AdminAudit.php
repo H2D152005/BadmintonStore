@@ -10,6 +10,11 @@ final class AdminAudit
     {
     }
 
+    public function actorId(): int
+    {
+        return $this->actor;
+    }
+
     public function record(string $action, string $entity, int|string $id): void
     {
         $this->sql->run(

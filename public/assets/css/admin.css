@@ -40,6 +40,7 @@
 .admin-modal .modal-body { padding:18px clamp(14px,2vw,22px); }
 .admin-modal .admin-panel:last-child { margin-bottom:0; }
 .admin-thumb { max-width:75px; max-height:75px; border-radius:8px; object-fit:cover; }
+.admin-color-dot { width:16px; height:16px; border-radius:4px; border:1px solid #cbd5e1; display:inline-block; flex:none; }
 .admin-sort-input { width:78px; font-size:.84rem; padding:4px 8px; }
 .admin-upload-previews { display:grid; grid-template-columns:repeat(auto-fill,minmax(125px,1fr)); gap:10px; }
 .admin-preview-card { position:relative; border:1px solid #dce7ef; border-radius:10px; background:#fff; padding:6px; display:grid; gap:6px; }

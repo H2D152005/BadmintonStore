@@ -106,6 +106,7 @@ final class AdminController
                     'records'=>$this->catalog->products($page,$query),'record'=>$details,
                     'categories'=>$this->catalog->choices('categories'),'brands'=>$this->catalog->choices('brands'),
                     'variants'=>$id?$this->catalog->variants($id):[],'images'=>$id?$this->catalog->images($id):[],
+                    'productColors'=>$id?$this->catalog->productColors($id):[],
                     'variant'=>$id&&$sub?$this->catalog->sku($id,$sub):[],
                     'productAttrs'=>$id?$this->catalog->attributes((int)$details['category_id'],'product',$id):[],
                     'variantAttrs'=>$id&&$sub?$this->catalog->attributes((int)$details['category_id'],'variant',$sub):[],
@@ -162,6 +163,8 @@ final class AdminController
                         if (!empty($image['variant_id'])) {
                             $variantRow = $this->catalog->sku($id, (int) $image['variant_id']);
                             $variantSku = $variantRow['sku'] ?? (string) $image['variant_id'];
+                        } elseif (!empty($image['color_name'])) {
+                            $variantSku = 'Màu: ' . $image['color_name'];
                         }
                         Response::json([
                             'ok' => true,

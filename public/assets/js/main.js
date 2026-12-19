@@ -97,7 +97,18 @@ document.querySelectorAll('[data-gallery-scroll]').forEach(button => {
 });
 
 const purchaseForm = document.querySelector('[data-purchase]');
+function pickGalleryForVariant(variantId, colorName) {
+    const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
+    if (!thumbs.length) return;
+    const matched = thumbs.find(btn => btn.dataset.variantId === String(variantId))
+        || (colorName ? thumbs.find(btn => btn.dataset.colorName === colorName) : null)
+        || thumbs.find(btn => btn.dataset.variantId === '0' && !btn.dataset.colorName)
+        || thumbs[0];
+    activateGalleryButton(matched);
+}
+
 function selectVariant() {
+    if (!purchaseForm || purchaseForm.dataset.variantMatrix) return;
     const variant = purchaseForm.querySelector('[name="variant"]:checked');
     if (!variant) return;
     const { stock, price, old, sku } = variant.dataset;
@@ -109,20 +120,121 @@ function selectVariant() {
     document.querySelector('[data-current-price]').classList.toggle('sale-price', Boolean(old));
     document.querySelector('[data-current-old]').textContent = old;
     document.querySelector('[data-current-old]').hidden = !old;
-
-    const variantId = variant.value;
-    const thumbs = Array.from(document.querySelectorAll('[data-gallery-image]'));
-    if (thumbs.length) {
-        const matched = thumbs.find(btn => btn.dataset.variantId === variantId)
-            || thumbs.find(btn => btn.dataset.variantId === '0')
-            || thumbs[0];
-        activateGalleryButton(matched);
-    }
+    pickGalleryForVariant(variant.value, '');
 }
 
-if (purchaseForm) {
+if (purchaseForm && !purchaseForm.dataset.variantMatrix) {
     purchaseForm.addEventListener('change', selectVariant);
     selectVariant();
+}
+
+if (purchaseForm && purchaseForm.dataset.variantMatrix) {
+    let variants = [];
+    try {
+        variants = JSON.parse(purchaseForm.dataset.variantMatrix || '[]');
+    } catch {
+        variants = [];
+    }
+    const hiddenVariantInput = purchaseForm.querySelector('[data-matrix-variant-id]');
+    const colorBtns = Array.from(purchaseForm.querySelectorAll('[data-color-option]'));
+    const sizeBtns = Array.from(purchaseForm.querySelectorAll('[data-size-option]'));
+    const colorLabelEl = purchaseForm.querySelector('[data-selected-color-label]');
+    const skuEl = document.querySelector('[data-current-sku]');
+    const priceEl = document.querySelector('[data-current-price]');
+    const oldEl = document.querySelector('[data-current-old]');
+    const stockTagEl = document.querySelector('[data-stock-tag]');
+    const qtyInput = purchaseForm.elements.quantity;
+    const actionBtns = Array.from(purchaseForm.querySelectorAll('.purchase-actions button'));
+
+    const initialVariant = variants.find(v => String(v.id) === String(hiddenVariantInput?.value)) || variants[0];
+    let selectedColor = initialVariant?.color_name || '';
+    let selectedSize = initialVariant?.size_label || '';
+
+    function findMatch(color, size) {
+        return variants.find(v =>
+            (!colorBtns.length || v.color_name === color) &&
+            (!sizeBtns.length || v.size_label === size)
+        ) || null;
+    }
+
+    function renderMatrix(shouldChangePhoto = false) {
+        let current = findMatch(selectedColor, selectedSize);
+        if (!current && selectedColor) {
+            current = variants.find(v => v.color_name === selectedColor && v.stock > 0)
+                || variants.find(v => v.color_name === selectedColor)
+                || null;
+            if (current) selectedSize = current.size_label;
+        }
+        if (!current && selectedSize) {
+            current = variants.find(v => v.size_label === selectedSize && v.stock > 0)
+                || variants.find(v => v.size_label === selectedSize)
+                || null;
+            if (current) selectedColor = current.color_name;
+        }
+        current = current || variants[0];
+
+        colorBtns.forEach(btn => {
+            const c = btn.dataset.colorOption || '';
+            const hasAnyInStock = variants.some(v => v.color_name === c && v.stock > 0);
+            const active = c === selectedColor;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
+            btn.disabled = !hasAnyInStock && !active;
+        });
+
+        sizeBtns.forEach(btn => {
+            const s = btn.dataset.sizeOption || '';
+            const match = findMatch(selectedColor, s);
+            const available = Boolean(match && match.stock > 0);
+            const active = s === selectedSize;
+            btn.classList.toggle('is-active', active);
+            btn.setAttribute('aria-pressed', String(active));
+            btn.disabled = !match || (!available && !active);
+        });
+
+        if (colorLabelEl) colorLabelEl.textContent = selectedColor || '—';
+        if (current) {
+            if (hiddenVariantInput) hiddenVariantInput.value = String(current.id);
+            if (skuEl) skuEl.textContent = current.sku;
+            if (priceEl) {
+                priceEl.textContent = current.price_text;
+                priceEl.classList.toggle('sale-price', Boolean(current.old_text));
+            }
+            if (oldEl) {
+                oldEl.textContent = current.old_text;
+                oldEl.hidden = !current.old_text;
+            }
+            const inStock = current.stock > 0;
+            if (stockTagEl) {
+                stockTagEl.textContent = inStock ? `Còn hàng (${current.stock})` : 'Hết hàng';
+                stockTagEl.classList.toggle('out', !inStock);
+            }
+            if (qtyInput) {
+                qtyInput.max = String(Math.max(1, current.stock));
+                qtyInput.value = String(quantityWithinLimit(qtyInput.value, Math.max(1, current.stock)));
+            }
+            actionBtns.forEach(btn => { btn.disabled = !inStock; });
+            if (shouldChangePhoto) {
+                pickGalleryForVariant(current.id, current.color_name);
+            }
+        }
+    }
+
+    colorBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedColor = btn.dataset.colorOption || '';
+            renderMatrix(true);
+        });
+    });
+
+    sizeBtns.forEach(btn => {
+        btn.addEventListener('click', () => {
+            selectedSize = btn.dataset.sizeOption || '';
+            renderMatrix(true);
+        });
+    });
+
+    renderMatrix(true);
 }
 
 const checkout = document.querySelector('[data-checkout]');
