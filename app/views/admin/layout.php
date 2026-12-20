@@ -7,6 +7,8 @@
     <link rel="stylesheet" href="<?= asset('vendor/bootstrap.min.css') ?>">
     <link rel="stylesheet" href="<?= asset('css/main.css') ?>">
     <link rel="stylesheet" href="<?= asset('css/admin.css') ?>">
+    <link rel="stylesheet" href="<?= asset('css/store-icons.css') ?>">
+    <script defer src="<?= asset('js/store-icons.js') ?>"></script>
     <script src="<?= asset('vendor/bootstrap.min.js') ?>" defer></script>
     <script src="<?= asset('js/admin.js') ?>" defer></script>
 </head>
