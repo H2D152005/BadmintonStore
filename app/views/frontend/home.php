@@ -1,5 +1,8 @@
 <div class="container home-top">
     <div class="home-campaign">
+        <link rel="stylesheet" href="<?= asset('css/home-banner.css') ?>">
+        <script defer src="<?= asset('js/home-banner.js') ?>"></script>
+        <div class="bs-rotator" role="region" aria-label="Bộ sưu tập nổi bật" data-delay="4500">
         <section class="hero home-hero" data-home-hero>
             <div class="hero-photo" aria-hidden="true"></div>
             <div class="hero-light" aria-hidden="true"></div>
@@ -13,6 +16,28 @@
                 </div>
             </div>
         </section>
+        <?php foreach ([
+            ['shoe','giay','Giày cầu lông','Bám sân','chắc bước.','Chọn đôi giày cho những pha đổi hướng và bật nhảy.','Xem giày'],
+            ['bag','tui','Túi & balo','Gọn đồ,','sẵn sàng.','Mang theo vợt, giày và phụ kiện trong một chiếc túi.','Xem túi & balo'],
+        ] as [$art,$category,$caption,$line,$accent,$copy,$cta]): ?>
+            <section class="bs-panel bs-<?= e($art) ?>" aria-label="<?= e($caption) ?>" inert>
+                <img src="<?= photo($art) ?>" alt="" width="500" height="500">
+                <div>
+                    <p class="hero-kicker"><span></span><?= e($caption) ?></p>
+                    <h2><?= e($line) ?><br><em><?= e($accent) ?></em></h2>
+                    <p class="bs-copy"><?= e($copy) ?></p>
+                    <a class="btn" href="<?= e(route('catalog',['cat'=>$category])) ?>"><?= e($cta) ?> <?= icon('right',18) ?></a>
+                </div>
+            </section>
+        <?php endforeach; ?>
+        <div class="bs-controls" hidden>
+            <button type="button" data-arrow="-1" aria-label="Banner trước">‹</button>
+            <?php foreach (['Vợt cầu lông','Giày cầu lông','Túi & balo'] as $index => $caption): ?>
+                <button type="button" data-dot="<?= $index ?>" aria-label="<?= e($caption) ?>"></button>
+            <?php endforeach; ?>
+            <button type="button" data-arrow="1" aria-label="Banner tiếp theo">›</button>
+        </div>
+        </div>
         <aside class="campaign-aside" aria-label="Giày và túi cầu lông">
             <a class="promo promo-shoe" href="<?= e(route('catalog',['cat'=>'giay'])) ?>"><img src="<?= photo('shoe') ?>" alt="" width="360" height="360"><span><strong>Giày<br>cầu lông</strong><span class="promo-arrow"><?= icon('right',18) ?></span></span></a>
             <a class="promo promo-kit" href="<?= e(route('catalog',['cat'=>'tui'])) ?>"><img src="<?= photo('bag') ?>" alt="" width="360" height="360"><span><strong>Túi &amp;<br>balo</strong><span class="promo-arrow"><?= icon('right',18) ?></span></span></a>

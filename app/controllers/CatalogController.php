@@ -29,7 +29,19 @@ final class CatalogController
         foreach ($this->categoryRows as $slug => $row) {
             $categories[$slug] = [$row['name'], $row['image_path'], $categoryImages[$slug] ?? null];
         }
-        return ['categories'=>$categories, 'navigationBrands'=>$this->brands];
+        $pairs = [];
+        foreach ($this->catalog->navigationBrandPairs() as $pair) {
+            $pairs[$pair['category_id']][$pair['slug']] = $pair['name'];
+        }
+        $menuBrands = [];
+        foreach ($categories as $slug => $_) {
+            $group = [];
+            foreach ($this->categoryIds((string)$slug) as $id) {
+                $group += $pairs[$id] ?? [];
+            }
+            $menuBrands[$slug] = array_intersect_key($this->brands, $group);
+        }
+        return ['categories'=>$categories, 'navigationBrands'=>$this->brands, 'menuBrands'=>$menuBrands];
     }
 
     public function home(): array

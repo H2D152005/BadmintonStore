@@ -32,10 +32,24 @@
             <a class="<?= $page === 'about' ? 'nav-active' : '' ?>" href="<?= route('about') ?>">Giới thiệu</a>
             <a class="deals-link" href="<?= e(route('catalog', ['sale'=>1])) ?>">Ưu đãi <?= icon('right', 16) ?></a>
             <div id="mega-menu" class="mega-menu" hidden>
-                <div><h2>Danh mục</h2><?php foreach ($categories as $key => [$name]): ?><a href="<?= e(route('catalog',['cat'=>$key])) ?>"><?= e($name) ?></a><?php endforeach; ?></div>
-                <div><h2>Thương hiệu</h2><?php foreach ($navigationBrands as $brandSlug => $brand): ?><a href="<?= e(route('catalog',['brand'=>[$brandSlug]])) ?>"><?= e($brand) ?></a><?php endforeach; ?></div>
-                <div><h2>Chọn vợt theo lối chơi</h2><?php foreach (['attack'=>'Tấn công','all_round'=>'Toàn diện','defense'=>'Phòng thủ'] as $styleCode => $style): ?><a href="<?= e(route('catalog',['cat'=>'vot','attr_playing_style'=>[$styleCode]])) ?>"><?= e($style) ?></a><?php endforeach; ?></div>
-                <div class="mega-highlight"><h2>Thiết bị cầu lông</h2><a href="<?= route('catalog') ?>">Xem toàn bộ <?= icon('right', 16) ?></a></div>
+                <?php foreach ($categories as $menuSlug => [$menuLabel]): ?>
+                    <section>
+                        <h2><a href="<?= e(route('catalog',['cat'=>$menuSlug])) ?>"><?= e($menuLabel) ?></a></h2>
+                        <?php foreach (array_slice($menuBrands[$menuSlug] ?? [], 0, 10, true) as $maker => $makerName): ?>
+                            <a href="<?= e(route('catalog',['cat'=>$menuSlug,'brand'=>[$maker]])) ?>"><?= e($menuLabel.' '.$makerName) ?></a>
+                        <?php endforeach; ?>
+                        <a class="more" href="<?= e(route('catalog',['cat'=>$menuSlug])) ?>">Xem thêm<span class="visually-hidden"> <?= e($menuLabel) ?></span></a>
+                    </section>
+                <?php endforeach; ?>
+                <div class="catalog-shortcuts">
+                    <a href="<?= route('catalog') ?>">Tất cả sản phẩm</a>
+                    <?php if (isset($categories['vot'])): ?>
+                        <span>Chọn vợt theo lối chơi</span>
+                        <?php foreach (['attack'=>'Tấn công','all_round'=>'Toàn diện','defense'=>'Phòng thủ'] as $code => $label): ?>
+                            <a href="<?= e(route('catalog',['cat'=>'vot','attr_playing_style'=>[$code]])) ?>"><?= e($label) ?></a>
+                        <?php endforeach; ?>
+                    <?php endif; ?>
+                </div>
             </div>
         </div>
     </nav>

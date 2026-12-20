@@ -79,6 +79,22 @@ h3 { font-size: 1rem; line-height: 1.45; }
 .mega-menu h2 { font-size: .92rem; letter-spacing: 0; margin-bottom: 9px; }
 .mega-menu a, .mobile-links a { display: flex; align-items: center; min-height: 39px; gap: 8px; text-decoration: none; color: var(--ink); font-size: .87rem; }
 .mega-menu a:hover, .mobile-links a:hover { color: var(--primary); text-decoration: underline; }
+@media (min-width:992px) {
+    #mega-menu.mega-menu:not([hidden]) {
+        display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); align-items:start;
+        gap:22px clamp(14px,1.7vw,28px); padding:24px; background:#fff;
+        max-height:calc(100dvh - 195px); overflow:auto; overscroll-behavior:contain;
+        border:1px solid #dce6df; border-radius:0 0 8px 8px; box-shadow:0 10px 20px #122b221a;
+    }
+    #mega-menu h2 {margin:0 0 9px; border-bottom:1px solid #cedbd4}
+    #mega-menu a {min-height:29px; font-size:clamp(12px,1vw,14px); line-height:1.5; color:#52615d; text-decoration:none; overflow-wrap:anywhere}
+    #mega-menu h2 a {color:#116047; font-size:.92rem; text-transform:uppercase; font-weight:700; padding-bottom:8px}
+    #mega-menu a.more, #mega-menu .catalog-shortcuts a {font-weight:600; color:#12654c}
+    #mega-menu a:is(:hover,:focus-visible) {color:#008460; text-decoration:none}
+    #mega-menu a:focus-visible {outline:2px solid #12654c; outline-offset:1px}
+    #mega-menu .catalog-shortcuts {grid-column:1/-1; display:flex; align-items:center; gap:22px; border-top:1px solid #dce6df; padding-top:12px; font-size:.83rem; color:#536560}
+    #mega-menu .catalog-shortcuts a:first-child {margin-right:auto}
+}
 .mega-highlight { background: #e8f6f8; padding: 17px; border-radius: 9px; }
 .mobile-links a { min-height: 49px; justify-content: space-between; border-bottom: 1px solid var(--border); }
 .offcanvas { --bs-offcanvas-width: min(390px, 92vw); }

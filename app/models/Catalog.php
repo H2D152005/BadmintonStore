@@ -29,6 +29,18 @@ final class Catalog
         ');
     }
 
+    public function navigationBrandPairs(): array
+    {
+        return $this->rows("
+            SELECT DISTINCT p.category_id, b.slug, b.name
+            FROM products p JOIN brands b ON b.id=p.brand_id
+            WHERE b.is_active=1 AND p.status='active'
+              AND (p.published_at IS NULL OR p.published_at<=UTC_TIMESTAMP(6))
+              AND EXISTS (SELECT 1 FROM product_variants v WHERE v.product_id=p.id AND v.is_active=1)
+            ORDER BY b.name, b.slug
+        ", []);
+    }
+
     public function brands(array $categoryIds): array
     {
         if (!$categoryIds) {
