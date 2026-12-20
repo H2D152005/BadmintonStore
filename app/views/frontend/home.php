@@ -38,10 +38,6 @@
             <button type="button" data-arrow="1" aria-label="Banner tiếp theo">›</button>
         </div>
         </div>
-        <aside class="campaign-aside" aria-label="Giày và túi cầu lông">
-            <a class="promo promo-shoe" href="<?= e(route('catalog',['cat'=>'giay'])) ?>"><img src="<?= photo('shoe') ?>" alt="" width="360" height="360"><span><strong>Giày<br>cầu lông</strong><span class="promo-arrow"><?= icon('right',18) ?></span></span></a>
-            <a class="promo promo-kit" href="<?= e(route('catalog',['cat'=>'tui'])) ?>"><img src="<?= photo('bag') ?>" alt="" width="360" height="360"><span><strong>Túi &amp;<br>balo</strong><span class="promo-arrow"><?= icon('right',18) ?></span></span></a>
-        </aside>
     </div>
     <div class="benefit-bar">
         <?php foreach ([
