@@ -41,3 +41,25 @@
   root.addEventListener('touchcancel',()=>{start=null;schedule()});
   show(0);
 })();
+
+(() => {
+  const track = matchMedia('(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference)');
+  document.querySelectorAll('.home-campaign .bs-rotator,.home-campaign .promo').forEach(area=>{
+    let frame=0;
+    area.addEventListener('pointermove',event=>{
+      if(!track.matches || event.pointerType!=='mouse' || frame) return;
+      frame=requestAnimationFrame(()=>{
+        frame=0;
+        const rect=area.getBoundingClientRect();
+        area.style.setProperty('--beam-x',(event.clientX-rect.left)+'px');
+        area.style.setProperty('--beam-y',(event.clientY-rect.top)+'px');
+      });
+    });
+    area.addEventListener('pointerleave',()=>{
+      cancelAnimationFrame(frame);
+      frame=0;
+      area.style.removeProperty('--beam-x');
+      area.style.removeProperty('--beam-y');
+    });
+  });
+})();

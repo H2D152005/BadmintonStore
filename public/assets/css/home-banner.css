@@ -33,3 +33,25 @@
 @media(prefers-reduced-motion:reduce){.bs-rotator > section{transition:none}}
 .bs-panel img {mask-image:radial-gradient(ellipse closest-side,#000 80%,transparent 100%);mask-size:119% 106%;mask-position:center;mask-repeat:no-repeat}
 @media(max-width:575px){.bs-rotator .hero-photo{background-position:78% center}}
+
+.home-campaign :is(.bs-panel,.promo) {--halo:#b0ff87;--edge:#1caf75}
+.home-campaign :is(.bs-bag,.promo-kit) {--halo:#9beaff;--edge:#3488ed}
+.home-campaign .bs-panel .btn:focus-visible {
+  outline:3px solid #fff; box-shadow:0 0 20px 5px var(--edge);
+}
+@media (hover:hover) and (pointer:fine) {
+  .home-campaign :is(.bs-panel,.promo)::after {
+    content:"";position:absolute;inset:0;pointer-events:none;border-radius:inherit;
+    opacity:0;box-shadow:inset 0 0 20px #ffffff70;
+    background:radial-gradient(ellipse 42% 62% at var(--beam-x,50%) var(--beam-y,50%),#ffffffdd, var(--halo) 28%,transparent 85%);
+    mix-blend-mode:soft-light;
+  }
+  .home-campaign :is(.bs-panel,.promo):hover::after {opacity:1}
+  .home-campaign .bs-panel .btn:hover,.home-campaign .promo:hover .promo-arrow {
+    box-shadow:0 0 9px 3px #ffffffed,0 0 24px 6px var(--edge);
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .home-campaign :is(.bs-panel,.promo)::after {transition:opacity .24s ease}
+    .home-campaign .bs-panel .btn {transition:box-shadow .24s,background-color .24s}
+  }
+}
